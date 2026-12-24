@@ -1,0 +1,875 @@
+// render.js — all drawing: the vale in 2.5D, its people and creatures,
+// the lantern light at night, the HUD, the minimap and the parchment map.
+
+import { WORLD, LANDMARKS, HOUSES, TREES, ROCKS, FLOWERS, RIVER, LAKE, BRAZIERS } from './world.js';
+import { CONTROLS } from './quests.js';
+
+const FONT = 'Georgia, "Times New Roman", serif';
+const SANS = 'system-ui, "Segoe UI", sans-serif';
+
+export function daylightAt(timeOfDay) {
+  // 0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk.
+  const sun = Math.sin((timeOfDay - 0.25) * Math.PI * 2);
+  return Math.max(0, Math.min(1, sun * 1.6 + 0.35));
+}
+
+function shadow(g, x, y, rx, ry) {
+  g.fillStyle = 'rgba(30,45,30,0.28)';
+  g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
+}
+
+function glow(g, x, y, r, color = '255,190,90') {
+  const grad = g.createRadialGradient(x, y, 0, x, y, r);
+  grad.addColorStop(0, `rgba(${color},0.55)`);
+  grad.addColorStop(0.4, `rgba(${color},0.18)`);
+  grad.addColorStop(1, `rgba(${color},0)`);
+  g.fillStyle = grad;
+  g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+}
+
+export function drawTree(g, tree, t) {
+  const { x, y, s } = tree;
+  shadow(g, x + 6 * s, y + 4, 30 * s, 10 * s);
+  g.fillStyle = '#6e4a2c';
+  g.fillRect(x - 4 * s, y - 34 * s, 8 * s, 36 * s);
+  const sway = Math.sin(t * 0.9 + x * 0.01) * 2.2 * s;
+  if (tree.pine) {
+    const greens = ['#2f6b4f', '#35795a', '#3f8a64'];
+    for (let i = 0; i < 3; i++) {
+      const w = (44 - i * 11) * s, top = y - (46 + i * 30) * s;
+      g.fillStyle = greens[i];
+      g.beginPath();
+      g.moveTo(x - w + sway * i * 0.4, top + 34 * s);
+      g.lineTo(x + sway * (i + 1) * 0.4, top - 22 * s);
+      g.lineTo(x + w + sway * i * 0.4, top + 34 * s);
+      g.closePath(); g.fill();
+    }
+  } else {
+    const blobs = [[0, -62, 34], [-26, -46, 25], [26, -46, 25], [0, -40, 28]];
+    const cols = tree.hue > 0.82 ? ['#c96f3b', '#d98a4a', '#e0a35c'] : ['#3e7d44', '#4c9450', '#63ab5e'];
+    blobs.forEach(([dx, dy, r], i) => {
+      g.fillStyle = cols[i % 3];
+      g.beginPath(); g.arc(x + dx * s + sway, y + dy * s, r * s, 0, 7); g.fill();
+    });
+    g.fillStyle = 'rgba(255,255,220,0.20)';
+    g.beginPath(); g.arc(x - 12 * s + sway, y - 72 * s, 15 * s, 0, 7); g.fill();
+  }
+}
+
+function drawHouse(g, h, night) {
+  const x = h.x - h.w / 2, y = h.y - h.h / 2;
+  shadow(g, h.x + 8, h.y + h.h / 2 + 6, h.w * 0.58, 14);
+  g.fillStyle = h.wall;
+  g.fillRect(x, y + 18, h.w, h.h - 18);
+  g.fillStyle = 'rgba(120,90,60,0.35)';
+  for (let i = 0; i < 4; i++) g.fillRect(x, y + 30 + i * 18, h.w, 3);
+  g.fillStyle = h.roof;
+  g.beginPath();
+  g.moveTo(x - 14, y + 26); g.lineTo(h.x, y - 34); g.lineTo(x + h.w + 14, y + 26);
+  g.closePath(); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.16)';
+  g.beginPath();
+  g.moveTo(h.x, y - 34); g.lineTo(x + h.w + 14, y + 26); g.lineTo(h.x, y + 26);
+  g.closePath(); g.fill();
+  g.fillStyle = '#7a5230';
+  g.fillRect(h.x - 13, y + h.h - 46, 26, 46);
+  g.fillStyle = '#ffd166';
+  g.beginPath(); g.arc(h.x + 7, y + h.h - 24, 3, 0, 7); g.fill();
+  for (const dx of [-h.w / 4 - 12, h.w / 4 - 12]) {
+    g.fillStyle = night > 0.4 ? '#ffca6a' : '#9fc6d8';
+    g.fillRect(h.x + dx, y + 42, 24, 26);
+    g.strokeStyle = '#7a5230'; g.lineWidth = 3; g.strokeRect(h.x + dx, y + 42, 24, 26);
+    g.beginPath(); g.moveTo(h.x + dx + 12, y + 42); g.lineTo(h.x + dx + 12, y + 68); g.stroke();
+  }
+  g.fillStyle = '#8a8a8a';
+  g.fillRect(x + h.w - 34, y - 22, 16, 34);
+}
+
+function drawWindmill(g, x, y, t, night) {
+  shadow(g, x + 10, y + 66, 62, 16);
+  g.fillStyle = '#e8dcc2';
+  g.beginPath(); g.moveTo(x - 42, y + 66); g.lineTo(x - 24, y - 92); g.lineTo(x + 24, y - 92); g.lineTo(x + 42, y + 66); g.closePath(); g.fill();
+  g.fillStyle = '#b4503c';
+  g.beginPath(); g.moveTo(x - 34, y - 88); g.lineTo(x, y - 136); g.lineTo(x + 34, y - 88); g.closePath(); g.fill();
+  g.fillStyle = '#7a5230'; g.fillRect(x - 13, y + 22, 26, 44);
+  g.fillStyle = night > 0.4 ? '#ffca6a' : '#9fc6d8'; g.fillRect(x - 11, y - 52, 22, 24);
+  const a = t * 0.55;
+  g.save(); g.translate(x, y - 78); g.rotate(a);
+  for (let i = 0; i < 4; i++) {
+    g.rotate(Math.PI / 2);
+    g.fillStyle = '#f4ead2';
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(16, -18); g.lineTo(96, -30); g.lineTo(96, 2); g.closePath(); g.fill();
+    g.strokeStyle = '#8a6844'; g.lineWidth = 3; g.stroke();
+  }
+  g.restore();
+  g.fillStyle = '#6e4a2c'; g.beginPath(); g.arc(x, y - 78, 9, 0, 7); g.fill();
+}
+
+function drawShrine(g, x, y, t, night) {
+  shadow(g, x, y + 44, 96, 20);
+  g.fillStyle = '#cfc4e8';
+  g.beginPath(); g.ellipse(x, y + 30, 104, 36, 0, 0, 7); g.fill();
+  g.fillStyle = '#e6def6';
+  g.beginPath(); g.ellipse(x, y + 22, 88, 30, 0, 0, 7); g.fill();
+  for (const dx of [-64, -22, 22, 64]) {
+    g.fillStyle = '#b8a8d8'; g.fillRect(x + dx - 8, y - 66, 16, 92);
+    g.fillStyle = '#d9cdf2'; g.fillRect(x + dx - 12, y - 76, 24, 12);
+  }
+  g.fillStyle = '#8e7cc0';
+  g.beginPath(); g.moveTo(x - 96, y - 72); g.lineTo(x, y - 128); g.lineTo(x + 96, y - 72); g.closePath(); g.fill();
+  g.fillStyle = '#ffe9a8';
+  g.font = '34px Georgia'; g.textAlign = 'center';
+  g.fillText('☾', x, y - 96);
+  // Moths circling the shrine.
+  for (let i = 0; i < 9; i++) {
+    const a = t * 0.8 + i * 0.7;
+    const mx = x + Math.cos(a) * (52 + Math.sin(t + i) * 18);
+    const my = y - 40 + Math.sin(a * 1.7) * 26;
+    g.fillStyle = 'rgba(255,240,190,0.9)';
+    g.beginPath(); g.ellipse(mx, my, 5, 3, a, 0, 7); g.fill();
+  }
+  if (night > 0.25) glow(g, x, y - 30, 190, '190,170,255');
+}
+
+function drawTower(g, x, y, t, beaconLit, night) {
+  shadow(g, x + 14, y + 96, 84, 20);
+  g.fillStyle = '#8d99ae';
+  g.beginPath(); g.moveTo(x - 52, y + 96); g.lineTo(x - 34, y - 150); g.lineTo(x + 34, y - 150); g.lineTo(x + 52, y + 96); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(60,72,92,0.5)';
+  for (let i = 0; i < 7; i++) g.fillRect(x - 46 + i * 2, y + 60 - i * 32, 92 - i * 4, 4);
+  g.fillStyle = '#5d6b7d';
+  g.fillRect(x - 52, y - 176, 104, 30);
+  for (let i = 0; i < 5; i++) g.fillRect(x - 52 + i * 22, y - 196, 14, 22);
+  g.fillStyle = '#3f4a5e';
+  g.beginPath(); g.moveTo(x - 44, y - 196); g.lineTo(x, y - 252); g.lineTo(x + 44, y - 196); g.closePath(); g.fill();
+  g.fillStyle = '#2f3a4c'; g.fillRect(x - 15, y + 44, 30, 52);
+  for (const wy of [-110, -40, 24]) {
+    g.fillStyle = beaconLit || night > 0.4 ? '#ffca6a' : '#aebfd2';
+    g.beginPath(); g.roundRect(x - 9, y + wy, 18, 28, 8); g.fill();
+  }
+  // The beacon crystal.
+  const pulse = 1 + Math.sin(t * 2.4) * 0.12;
+  g.save(); g.translate(x, y - 272); g.scale(pulse, pulse);
+  g.fillStyle = beaconLit ? '#ffd166' : '#7d8aa0';
+  g.beginPath(); g.moveTo(0, -26); g.lineTo(15, 0); g.lineTo(0, 26); g.lineTo(-15, 0); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.65)';
+  g.beginPath(); g.moveTo(0, -26); g.lineTo(15, 0); g.lineTo(0, 0); g.closePath(); g.fill();
+  g.restore();
+  if (beaconLit) {
+    glow(g, x, y - 272, 260);
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const sweep = Math.sin(t * 0.35) * 0.7;
+    const grad = g.createLinearGradient(x, y - 272, x + Math.sin(sweep) * 900, y - 272 + Math.cos(sweep) * 240);
+    grad.addColorStop(0, 'rgba(255,210,110,0.34)');
+    grad.addColorStop(1, 'rgba(255,210,110,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(x, y - 272);
+    g.lineTo(x + Math.sin(sweep - 0.09) * 940, y - 272 + Math.cos(sweep - 0.09) * 250);
+    g.lineTo(x + Math.sin(sweep + 0.09) * 940, y - 272 + Math.cos(sweep + 0.09) * 250);
+    g.closePath(); g.fill();
+    g.restore();
+  }
+}
+
+function drawHarbor(g, x, y, t, night) {
+  // Dock planks reaching into the lake.
+  g.fillStyle = '#8a6844';
+  g.fillRect(x - 20, y + 30, 300, 34);
+  g.fillStyle = '#a37c50';
+  for (let i = 0; i < 12; i++) g.fillRect(x - 14 + i * 26, y + 34, 19, 26);
+  for (const dx of [0, 90, 180, 270]) {
+    g.fillStyle = '#6e5133'; g.fillRect(x + dx, y + 58, 10, 30);
+  }
+  // Lantern posts along the dock.
+  for (const dx of [10, 140, 272]) {
+    g.fillStyle = '#4a3826'; g.fillRect(x + dx, y - 16, 6, 52);
+    g.fillStyle = '#ffca6a';
+    g.beginPath(); g.roundRect(x + dx - 6, y - 34, 18, 22, 4); g.fill();
+    if (night > 0.2) glow(g, x + dx + 3, y - 23, 86);
+  }
+  // Moored rowboats bobbing.
+  for (const [bx, by, hue] of [[x + 90, y + 112, '#b4503c'], [x + 210, y + 128, '#38618c']]) {
+    const bob = Math.sin(t * 1.4 + bx) * 3;
+    g.fillStyle = hue;
+    g.beginPath(); g.ellipse(bx, by + bob, 44, 15, 0.12, 0, 7); g.fill();
+    g.fillStyle = '#e8dcc2';
+    g.beginPath(); g.ellipse(bx, by + bob - 3, 36, 10, 0.12, 0, 7); g.fill();
+  }
+}
+
+function drawLandmarkStructures(g, t, state, night) {
+  drawWindmill(g, 1150, 560, t, night);
+  drawShrine(g, 560, 420, t, night);
+  drawTower(g, 2860, 430, t, state.beaconLit, night);
+  drawHarbor(g, 2240, 1960, t, night);
+  // Whisper Grove: one great tree.
+  drawTree(g, { x: 2050, y: 900, s: 2.5, hue: 0.4, pine: false }, t);
+  g.fillStyle = '#ffd98a';
+  for (let i = 0; i < 6; i++) {
+    const a = t * 0.5 + i;
+    g.beginPath(); g.arc(2050 + Math.cos(a) * 74, 800 + Math.sin(a * 1.3) * 40, 3.4, 0, 7); g.fill();
+  }
+  // Town fountain.
+  shadow(g, 760, 1216, 62, 16);
+  g.fillStyle = '#9fb4c4'; g.beginPath(); g.ellipse(760, 1196, 58, 26, 0, 0, 7); g.fill();
+  g.fillStyle = '#5b9bc4'; g.beginPath(); g.ellipse(760, 1192, 48, 20, 0, 0, 7); g.fill();
+  g.fillStyle = '#c8d6e2'; g.fillRect(754, 1146, 12, 44);
+  g.strokeStyle = 'rgba(210,240,255,0.85)'; g.lineWidth = 3;
+  for (let i = -2; i <= 2; i++) {
+    g.beginPath();
+    g.moveTo(760, 1144);
+    g.quadraticCurveTo(760 + i * 17, 1126 + Math.sin(t * 5 + i) * 3, 760 + i * 24, 1188);
+    g.stroke();
+  }
+  // Braziers at the shrine.
+  for (const b of BRAZIERS) {
+    shadow(g, b.x, b.y + 16, 26, 8);
+    g.fillStyle = '#5a4a6e';
+    g.beginPath(); g.moveTo(b.x - 20, b.y); g.lineTo(b.x + 20, b.y); g.lineTo(b.x + 10, b.y + 18); g.lineTo(b.x - 10, b.y + 18); g.closePath(); g.fill();
+    g.fillRect(b.x - 4, b.y + 16, 8, 16);
+    if (b.lit) {
+      const f = 1 + Math.sin(t * 9 + b.x) * 0.16;
+      g.fillStyle = '#ff9e3c';
+      g.beginPath(); g.ellipse(b.x, b.y - 14 * f, 13, 22 * f, 0, 0, 7); g.fill();
+      g.fillStyle = '#ffd166';
+      g.beginPath(); g.ellipse(b.x, b.y - 9 * f, 7, 13 * f, 0, 0, 7); g.fill();
+      glow(g, b.x, b.y - 12, 104);
+    }
+  }
+}
+
+function drawPerson(g, x, y, coat, hat, dir, walk, t, isPlayer) {
+  const bob = Math.abs(Math.sin(walk)) * 3.4;
+  const swing = Math.sin(walk) * 7;
+  shadow(g, x, y + 16, 17, 6);
+  // Legs and boots.
+  g.strokeStyle = '#4a3a30'; g.lineWidth = 6; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x - 5, y + 2 - bob); g.lineTo(x - 5 + swing, y + 15); g.stroke();
+  g.beginPath(); g.moveTo(x + 5, y + 2 - bob); g.lineTo(x + 5 - swing, y + 15); g.stroke();
+  // Cloak / coat.
+  g.fillStyle = coat;
+  g.beginPath();
+  g.moveTo(x - 14, y + 8 - bob);
+  g.quadraticCurveTo(x - 16, y - 26 - bob, x, y - 30 - bob);
+  g.quadraticCurveTo(x + 16, y - 26 - bob, x + 14, y + 8 - bob);
+  g.quadraticCurveTo(x, y + 14 - bob, x - 14, y + 8 - bob);
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.16)';
+  g.beginPath(); g.ellipse(x - 6, y - 16 - bob, 5, 12, 0.3, 0, 7); g.fill();
+  // Scarf.
+  g.fillStyle = isPlayer ? '#ffb84d' : '#e8dcc2';
+  g.beginPath(); g.ellipse(x, y - 27 - bob, 11, 5, 0, 0, 7); g.fill();
+  const scarfWave = Math.sin(t * 6 + walk) * 4;
+  g.beginPath();
+  g.moveTo(x - dir * 8, y - 26 - bob);
+  g.quadraticCurveTo(x - dir * 24, y - 20 - bob + scarfWave, x - dir * 30, y - 8 - bob + scarfWave);
+  g.lineTo(x - dir * 20, y - 4 - bob);
+  g.quadraticCurveTo(x - dir * 14, y - 14 - bob, x - dir * 6, y - 20 - bob);
+  g.fill();
+  // Head and hat / hood.
+  g.fillStyle = '#f2c49b';
+  g.beginPath(); g.arc(x, y - 38 - bob, 11, 0, 7); g.fill();
+  g.fillStyle = '#3a2c22';
+  g.beginPath(); g.arc(x + dir * 4, y - 37 - bob, 1.8, 0, 7); g.fill();
+  g.fillStyle = hat;
+  g.beginPath(); g.arc(x, y - 42 - bob, 12.5, Math.PI * 0.95, Math.PI * 2.05); g.fill();
+  g.beginPath(); g.ellipse(x, y - 42 - bob, 16, 4.5, 0, 0, 7); g.fill();
+  if (isPlayer) {
+    g.fillStyle = '#ffd166';
+    g.beginPath(); g.arc(x, y - 54 - bob, 3.4, 0, 7); g.fill();
+  }
+}
+
+function drawHorse(g, horse, t, ridden) {
+  const { x, y, dir, walk } = horse;
+  const gallop = Math.sin(walk * 1.6);
+  shadow(g, x, y + 26, 46, 11);
+  g.strokeStyle = '#6e4a2c'; g.lineWidth = 7; g.lineCap = 'round';
+  for (const [lx, phase] of [[-26, 0], [-16, 0.6], [22, Math.PI], [32, Math.PI + 0.6]]) {
+    const lift = Math.max(0, Math.sin(walk * 1.6 + phase)) * (ridden ? 12 : 2);
+    g.beginPath();
+    g.moveTo(x + lx * dir, y + 8);
+    g.lineTo(x + (lx + Math.sin(walk * 1.6 + phase) * 9) * dir, y + 30 - lift);
+    g.stroke();
+  }
+  // Tail and mane.
+  g.strokeStyle = '#4a2f1c'; g.lineWidth = 8;
+  g.beginPath();
+  g.moveTo(x - 42 * dir, y - 14);
+  g.quadraticCurveTo(x - 58 * dir, y + 2 + gallop * 3, x - 52 * dir, y + 24);
+  g.stroke();
+  // Body.
+  const bodyGrad = g.createLinearGradient(x, y - 30, x, y + 16);
+  bodyGrad.addColorStop(0, '#a9713f'); bodyGrad.addColorStop(1, '#7d5028');
+  g.fillStyle = bodyGrad;
+  g.beginPath(); g.ellipse(x, y - 8, 46, 23, 0, 0, 7); g.fill();
+  // Neck and head.
+  g.save(); g.translate(x + 38 * dir, y - 20); g.scale(dir, 1); g.rotate(-0.5 + gallop * 0.03);
+  g.fillStyle = '#96622f';
+  g.beginPath(); g.roundRect(-6, -14, 44, 24, 11); g.fill();
+  g.beginPath(); g.roundRect(26, -8, 34, 17, 8); g.fill();
+  g.fillStyle = '#4a2f1c';
+  g.beginPath(); g.moveTo(-4, -14); g.lineTo(4, -30); g.lineTo(12, -13); g.closePath(); g.fill();
+  g.fillRect(-8, -16, 30, 8);
+  g.fillStyle = '#2c1c10'; g.beginPath(); g.arc(34, -2, 2.6, 0, 7); g.fill();
+  g.beginPath(); g.arc(56, 3, 2.2, 0, 7); g.fill();
+  g.restore();
+  // Saddle blanket.
+  g.fillStyle = '#8e3b46';
+  g.beginPath(); g.roundRect(x - 20, y - 30, 40, 20, 5); g.fill();
+  g.fillStyle = '#ffd98a'; g.fillRect(x - 20, y - 14, 40, 4);
+  g.fillStyle = '#6e4a2c';
+  g.beginPath(); g.roundRect(x - 13, y - 36, 26, 12, 5); g.fill();
+}
+
+function drawBoat(g, boat, t, aboard) {
+  const { x, y, dir } = boat;
+  const bob = Math.sin(t * 1.7 + x * 0.01) * 2.6;
+  g.strokeStyle = 'rgba(220,245,255,0.5)'; g.lineWidth = 3;
+  for (const r of [52, 74]) {
+    g.beginPath(); g.ellipse(x, y + 16, r + Math.sin(t * 2 + r) * 5, r * 0.3, 0, 0, 7); g.stroke();
+  }
+  g.save(); g.translate(x, y + bob); g.scale(dir, 1);
+  g.fillStyle = '#7d5028';
+  g.beginPath();
+  g.moveTo(-52, -6); g.quadraticCurveTo(0, 26, 58, -10); g.lineTo(44, -20); g.lineTo(-40, -20);
+  g.closePath(); g.fill();
+  g.fillStyle = '#96622f'; g.fillRect(-44, -24, 92, 8);
+  g.fillStyle = '#5d3d20'; g.fillRect(-3, -86, 6, 64);
+  // Sail with a lantern emblem.
+  const billow = Math.sin(t * 2.2) * 5;
+  g.fillStyle = '#f7efdb';
+  g.beginPath();
+  g.moveTo(4, -84);
+  g.quadraticCurveTo(38 + billow, -58, 6, -26);
+  g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(150,120,80,0.6)'; g.lineWidth = 2; g.stroke();
+  g.fillStyle = '#ffb84d';
+  g.beginPath(); g.arc(17 + billow * 0.4, -54, 7, 0, 7); g.fill();
+  g.fillStyle = '#8e3b46';
+  g.beginPath(); g.moveTo(0, -86); g.lineTo(26, -80 + Math.sin(t * 6) * 2); g.lineTo(0, -74); g.closePath(); g.fill();
+  // Stern lantern.
+  g.fillStyle = '#ffca6a';
+  g.beginPath(); g.roundRect(-50, -40, 13, 16, 3); g.fill();
+  g.restore();
+  if (aboard) glow(g, x - 44 * dir, y - 32 + bob, 90);
+}
+
+function drawWolf(g, wolf, t) {
+  const { x, y, dir, walk, hp } = wolf;
+  shadow(g, x, y + 14, 30, 8);
+  g.strokeStyle = '#4c5563'; g.lineWidth = 6; g.lineCap = 'round';
+  for (const [lx, ph] of [[-16, 0], [-8, 1], [14, 2], [22, 3]]) {
+    g.beginPath(); g.moveTo(x + lx * dir, y + 2);
+    g.lineTo(x + (lx + Math.sin(walk * 2 + ph) * 7) * dir, y + 16); g.stroke();
+  }
+  g.strokeStyle = '#3d4450'; g.lineWidth = 7;
+  g.beginPath(); g.moveTo(x - 28 * dir, y - 10);
+  g.quadraticCurveTo(x - 44 * dir, y - 2, x - 40 * dir, y + 12); g.stroke();
+  const grad = g.createLinearGradient(x, y - 24, x, y + 8);
+  grad.addColorStop(0, '#7c8798'); grad.addColorStop(1, '#525c6a');
+  g.fillStyle = grad;
+  g.beginPath(); g.ellipse(x, y - 8, 32, 16, 0, 0, 7); g.fill();
+  g.save(); g.translate(x + 28 * dir, y - 16); g.scale(dir, 1);
+  g.fillStyle = '#6b7686';
+  g.beginPath(); g.ellipse(4, 0, 15, 11, 0, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(12, -3); g.lineTo(30, 2); g.lineTo(12, 7); g.closePath(); g.fill();
+  g.fillStyle = '#454e5c';
+  g.beginPath(); g.moveTo(-4, -9); g.lineTo(0, -20); g.lineTo(7, -9); g.closePath(); g.fill();
+  g.fillStyle = '#ffb84d'; g.beginPath(); g.arc(9, -3, 2.4, 0, 7); g.fill();
+  g.fillStyle = '#222'; g.beginPath(); g.arc(29, 2, 2.4, 0, 7); g.fill();
+  g.restore();
+  if (hp < 3) {
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x - 22, y - 42, 44, 6);
+    g.fillStyle = '#e4572e'; g.fillRect(x - 21, y - 41, 42 * (hp / 3), 4);
+  }
+}
+
+export function drawScene(g, view, state, terrain, t) {
+  const { camX, camY, w, h } = view;
+  const night = 1 - daylightAt(state.timeOfDay);
+  g.drawImage(terrain, camX, camY, w, h, 0, 0, w, h);
+  g.save();
+  g.translate(-camX, -camY);
+
+  // Animated water sparkles.
+  g.fillStyle = 'rgba(225,248,255,0.75)';
+  for (let i = 0; i < RIVER.length - 1; i++) {
+    for (let k = 0; k < 7; k++) {
+      const f = ((k / 7) + t * 0.03 + i * 0.13) % 1;
+      const x = RIVER[i][0] + (RIVER[i + 1][0] - RIVER[i][0]) * f + Math.sin(t * 2 + k * 3) * 26;
+      const y = RIVER[i][1] + (RIVER[i + 1][1] - RIVER[i][1]) * f;
+      if (x < camX - 40 || x > camX + w + 40 || y < camY - 40 || y > camY + h + 40) continue;
+      g.beginPath(); g.ellipse(x, y, 13, 3, 0.2, 0, 7); g.fill();
+    }
+  }
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.4, r = 90 + (i * 37) % 380;
+    const x = LAKE.x + Math.cos(a) * r, y = LAKE.y + Math.sin(a) * r * 0.68;
+    if (x < camX - 40 || x > camX + w + 40 || y < camY - 40 || y > camY + h + 40) continue;
+    g.globalAlpha = 0.35 + 0.3 * Math.sin(t * 2.4 + i * 1.7);
+    g.beginPath(); g.ellipse(x, y, 16, 3.4, 0, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+
+  // Flowers and rocks in view.
+  for (const f of FLOWERS) {
+    if (f.x < camX - 20 || f.x > camX + w + 20 || f.y < camY - 20 || f.y > camY + h + 20) continue;
+    g.fillStyle = f.c;
+    g.beginPath(); g.arc(f.x, f.y, 3.2, 0, 7); g.fill();
+    g.fillStyle = '#fff6d8';
+    g.beginPath(); g.arc(f.x, f.y, 1.3, 0, 7); g.fill();
+  }
+  for (const r of ROCKS) {
+    if (r.x < camX - 60 || r.x > camX + w + 60 || r.y < camY - 60 || r.y > camY + h + 60) continue;
+    shadow(g, r.x + 4, r.y + 8 * r.s, 20 * r.s, 7 * r.s);
+    g.fillStyle = '#93a0ae';
+    g.beginPath();
+    g.moveTo(r.x - 20 * r.s, r.y + 8 * r.s);
+    g.lineTo(r.x - 8 * r.s, r.y - 16 * r.s);
+    g.lineTo(r.x + 12 * r.s, r.y - 12 * r.s);
+    g.lineTo(r.x + 22 * r.s, r.y + 8 * r.s);
+    g.closePath(); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath();
+    g.moveTo(r.x - 8 * r.s, r.y - 16 * r.s); g.lineTo(r.x + 12 * r.s, r.y - 12 * r.s); g.lineTo(r.x, r.y);
+    g.closePath(); g.fill();
+  }
+
+  // Route: a dotted gold thread from the player to the objective.
+  const quest = state.quest;
+  if (quest && quest.target && state.started) {
+    g.save();
+    g.strokeStyle = 'rgba(255,205,90,0.9)';
+    g.lineWidth = 5; g.lineCap = 'round';
+    g.setLineDash([2, 26]);
+    g.lineDashOffset = -t * 46;
+    g.beginPath();
+    g.moveTo(state.player.x, state.player.y);
+    const mx = (state.player.x + quest.target.x) / 2;
+    const my = (state.player.y + quest.target.y) / 2 - 60;
+    g.quadraticCurveTo(mx, my, quest.target.x, quest.target.y);
+    g.stroke();
+    g.setLineDash([]);
+    const pulse = 1 + Math.sin(t * 4) * 0.18;
+    g.strokeStyle = '#ffd166'; g.lineWidth = 4;
+    g.beginPath(); g.arc(quest.target.x, quest.target.y - 8, 30 * pulse, 0, 7); g.stroke();
+    g.fillStyle = '#ffd166';
+    g.font = '30px Georgia'; g.textAlign = 'center';
+    g.fillText('✦', quest.target.x, quest.target.y - 52 + Math.sin(t * 3) * 6);
+    g.restore();
+  }
+
+  for (const house of HOUSES) {
+    if (house.x < camX - 220 || house.x > camX + w + 220 || house.y < camY - 220 || house.y > camY + h + 220) continue;
+    drawHouse(g, house, night);
+  }
+  drawLandmarkStructures(g, t, state, night);
+
+  // Ember shards: floating crystals with a halo.
+  for (const shard of state.shards) {
+    if (shard.taken) continue;
+    if (shard.x < camX - 80 || shard.x > camX + w + 80 || shard.y < camY - 80 || shard.y > camY + h + 80) continue;
+    const bobY = Math.sin(t * 2.6 + shard.id * 1.3) * 7;
+    glow(g, shard.x, shard.y - 18 + bobY, 58, '255,150,60');
+    shadow(g, shard.x, shard.y + 12, 15, 5);
+    g.save(); g.translate(shard.x, shard.y - 18 + bobY); g.rotate(Math.sin(t * 1.8 + shard.id) * 0.22);
+    g.fillStyle = '#ff8c42';
+    g.beginPath(); g.moveTo(0, -24); g.lineTo(13, 0); g.lineTo(0, 24); g.lineTo(-13, 0); g.closePath(); g.fill();
+    g.fillStyle = '#ffc98a';
+    g.beginPath(); g.moveTo(0, -24); g.lineTo(13, 0); g.lineTo(0, 0); g.closePath(); g.fill();
+    g.restore();
+  }
+
+  // Everything with feet, sorted by depth so the world overlaps correctly.
+  const actors = [];
+  for (const tree of TREES) {
+    if (tree.x < camX - 120 || tree.x > camX + w + 120 || tree.y < camY - 160 || tree.y > camY + h + 80) continue;
+    actors.push({ y: tree.y, draw: () => drawTree(g, tree, t) });
+  }
+  for (const npc of state.npcs) {
+    actors.push({
+      y: npc.y,
+      draw: () => {
+        drawPerson(g, npc.x, npc.y, npc.coat, npc.hat, npc.dir, npc.walk, t, false);
+        if (npc.role === 'quest' && state.quest && state.quest.talkTo === npc.id) {
+          g.fillStyle = '#ffd166'; g.font = 'bold 30px Georgia'; g.textAlign = 'center';
+          g.fillText('!', npc.x, npc.y - 66 + Math.sin(t * 4) * 4);
+        }
+        g.font = '600 15px ' + SANS; g.textAlign = 'center';
+        g.fillStyle = 'rgba(20,28,36,0.55)';
+        const label = npc.name;
+        const tw = g.measureText(label).width + 16;
+        g.beginPath(); g.roundRect(npc.x - tw / 2, npc.y + 20, tw, 22, 11); g.fill();
+        g.fillStyle = '#fff8e8';
+        g.fillText(label, npc.x, npc.y + 36);
+      },
+    });
+  }
+  for (const wolf of state.wolves) {
+    if (wolf.hp <= 0) continue;
+    actors.push({ y: wolf.y, draw: () => drawWolf(g, wolf, t) });
+  }
+  if (state.player.mount !== 'horse') {
+    actors.push({ y: state.horse.y, draw: () => drawHorse(g, state.horse, t, false) });
+  }
+  if (state.player.mount !== 'boat') {
+    actors.push({ y: state.boat.y, draw: () => drawBoat(g, state.boat, t, false) });
+  }
+  actors.push({
+    y: state.player.y + 4,
+    draw: () => {
+      const p = state.player;
+      if (p.mount === 'horse') {
+        drawHorse(g, { ...state.horse, x: p.x, y: p.y + 6, dir: p.dir, walk: p.walk }, t, true);
+        drawPerson(g, p.x, p.y - 44, '#1f7a72', '#14524c', p.dir, 0, t, true);
+      } else if (p.mount === 'boat') {
+        drawBoat(g, { ...state.boat, x: p.x, y: p.y, dir: p.dir }, t, true);
+        drawPerson(g, p.x - 18 * p.dir, p.y - 18, '#1f7a72', '#14524c', p.dir, 0, t, true);
+      } else {
+        drawPerson(g, p.x, p.y, '#1f7a72', '#14524c', p.dir, p.walk, t, true);
+      }
+      // Lantern staff in hand, and the swing arc.
+      const handX = p.x + p.dir * 18;
+      const handY = p.y - 18 - (p.mount === 'horse' ? 44 : p.mount === 'boat' ? 18 : 0);
+      g.strokeStyle = '#6e4a2c'; g.lineWidth = 4; g.lineCap = 'round';
+      const swingA = p.swing > 0 ? Math.sin((0.28 - p.swing) / 0.28 * Math.PI) * 1.9 : 0;
+      const tipX = handX + p.dir * Math.cos(-0.5 + swingA) * 40;
+      const tipY = handY + Math.sin(-0.5 + swingA) * 40;
+      g.beginPath(); g.moveTo(handX, handY + 16); g.lineTo(tipX, tipY); g.stroke();
+      g.fillStyle = '#ffca6a';
+      g.beginPath(); g.roundRect(tipX - 7, tipY - 4, 14, 17, 3); g.fill();
+      g.strokeStyle = '#6e4a2c'; g.lineWidth = 2; g.strokeRect(tipX - 7, tipY - 4, 14, 17);
+      if (p.swing > 0) {
+        g.strokeStyle = 'rgba(255,220,150,0.75)'; g.lineWidth = 7;
+        g.beginPath();
+        g.arc(p.x, p.y - 16, 58, p.dir > 0 ? -1.2 : Math.PI - 0.6, p.dir > 0 ? 0.6 : Math.PI + 1.2, p.dir < 0);
+        g.stroke();
+      }
+      if (night > 0.15) glow(g, tipX, tipY + 4, 150 + night * 90);
+    },
+  });
+  actors.sort((a, b) => a.y - b.y);
+  for (const actor of actors) actor.draw();
+
+  // Particles: sparks, splashes, petals.
+  for (const pt of state.particles) {
+    g.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+    g.fillStyle = pt.color;
+    g.beginPath(); g.arc(pt.x, pt.y, pt.size, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+
+  // Fireflies after dark.
+  if (night > 0.35) {
+    for (let i = 0; i < 46; i++) {
+      const fx = camX + ((i * 173 + Math.sin(t * 0.7 + i * 2.1) * 60) % (w + 80));
+      const fy = camY + ((i * 131 + Math.cos(t * 0.9 + i * 1.7) * 46) % (h + 60));
+      g.globalAlpha = 0.35 + 0.55 * Math.abs(Math.sin(t * 1.8 + i * 2.3));
+      g.fillStyle = '#ffe98a';
+      g.beginPath(); g.arc(fx, fy, 2.6, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  g.restore();
+
+  // Day / dusk / night grading.
+  const sun = Math.sin((state.timeOfDay - 0.25) * Math.PI * 2);
+  if (sun < 0.35 && sun > -0.25) {
+    g.fillStyle = `rgba(255,140,70,${(0.35 - Math.abs(sun - 0.05)) * 0.42})`;
+    g.fillRect(0, 0, w, h);
+  }
+  if (night > 0.03) {
+    g.fillStyle = `rgba(16,24,58,${night * 0.46})`;
+    g.fillRect(0, 0, w, h);
+  }
+  // Rain.
+  if (state.rain > 0.02) {
+    g.strokeStyle = `rgba(190,220,245,${0.5 * state.rain})`;
+    g.lineWidth = 2;
+    g.beginPath();
+    for (let i = 0; i < 130 * state.rain; i++) {
+      const rx = (i * 97 + t * 620) % (w + 60) - 30;
+      const ry = (i * 61 + t * 880) % (h + 40) - 20;
+      g.moveTo(rx, ry); g.lineTo(rx - 7, ry + 24);
+    }
+    g.stroke();
+    g.fillStyle = `rgba(90,110,140,${0.16 * state.rain})`;
+    g.fillRect(0, 0, w, h);
+  }
+  // Vignette.
+  const vg = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.78);
+  vg.addColorStop(0, 'rgba(10,16,24,0)');
+  vg.addColorStop(1, 'rgba(10,16,24,0.34)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, w, h);
+}
+
+function panel(g, x, y, w, h, alpha = 0.78) {
+  g.fillStyle = `rgba(18,28,38,${alpha})`;
+  g.beginPath(); g.roundRect(x, y, w, h, 14); g.fill();
+  g.strokeStyle = 'rgba(255,217,138,0.55)'; g.lineWidth = 2; g.stroke();
+}
+
+export function drawHud(g, view, state, terrain, t) {
+  const { w, h } = view;
+  const quest = state.quest;
+  // Quest tracker.
+  panel(g, 18, 16, 392, quest && quest.need ? 118 : 96);
+  g.textAlign = 'left';
+  g.fillStyle = '#ffd98a';
+  g.font = '700 15px ' + SANS;
+  g.fillText('✦ THE LANTERN ROUTE', 38, 44);
+  g.fillStyle = '#fff8e8';
+  g.font = '700 21px ' + FONT;
+  g.fillText(quest ? quest.title : '', 38, 74);
+  g.font = '16px ' + SANS;
+  g.fillStyle = '#d8e6ee';
+  const objective = quest ? quest.objective : '';
+  g.fillText(objective.length > 46 ? objective.slice(0, 45) + '…' : objective, 38, 100);
+  if (quest && quest.need) {
+    const done = Math.min(state.progress, quest.need.count);
+    g.fillStyle = 'rgba(255,255,255,0.18)';
+    g.beginPath(); g.roundRect(38, 110, 240, 10, 5); g.fill();
+    g.fillStyle = '#ffb84d';
+    if (done > 0) { g.beginPath(); g.roundRect(38, 110, 240 * done / quest.need.count, 10, 5); g.fill(); }
+    g.fillStyle = '#fff8e8'; g.font = '700 15px ' + SANS;
+    g.fillText(`${done} / ${quest.need.count}`, 290, 120);
+  }
+
+  // Hearts, stamina, shards, clock.
+  panel(g, 18, h - 96, 330, 78);
+  for (let i = 0; i < 5; i++) {
+    g.font = '26px Georgia'; g.textAlign = 'left';
+    g.fillStyle = i < state.player.hp ? '#ff6b6b' : 'rgba(255,255,255,0.22)';
+    g.fillText('♥', 36 + i * 32, h - 52);
+  }
+  g.fillStyle = 'rgba(255,255,255,0.18)';
+  g.beginPath(); g.roundRect(38, h - 42, 180, 10, 5); g.fill();
+  g.fillStyle = '#7fd08a';
+  g.beginPath(); g.roundRect(38, h - 42, 180 * Math.max(0, state.player.stamina), 10, 5); g.fill();
+  g.fillStyle = '#ffb84d'; g.font = '700 19px ' + SANS;
+  g.fillText(`◆ ${state.shardsTaken} / 12 shards`, 232, h - 52);
+  const hour = Math.floor(state.timeOfDay * 24);
+  const clock = `${String(hour).padStart(2, '0')}:${String(Math.floor((state.timeOfDay * 24 % 1) * 60)).padStart(2, '0')}`;
+  g.fillStyle = '#d8e6ee'; g.font = '16px ' + SANS;
+  g.fillText(`${daylightAt(state.timeOfDay) > 0.4 ? '☀' : '☾'} ${clock}`, 232, h - 28);
+
+  drawMinimap(g, view, state, terrain, t);
+
+  // Controls hint.
+  g.textAlign = 'center';
+  g.font = '600 15px ' + SANS;
+  const hint = 'WASD move · Shift run · E talk / mount / sail · Click swing · M map';
+  const hw = g.measureText(hint).width + 36;
+  panel(g, w / 2 - hw / 2, h - 46, hw, 32, 0.6);
+  g.fillStyle = '#e8f0f4';
+  g.fillText(hint, w / 2, h - 25);
+
+  // Interaction prompt.
+  if (state.prompt) {
+    g.font = '700 19px ' + SANS;
+    const pw = g.measureText(state.prompt).width + 44;
+    panel(g, w / 2 - pw / 2, h - 104, pw, 40, 0.88);
+    g.fillStyle = '#ffd98a';
+    g.fillText(state.prompt, w / 2, h - 78);
+  }
+  // Toast message.
+  if (state.toast && state.toast.until > t) {
+    g.font = '700 22px ' + FONT;
+    const tw = g.measureText(state.toast.text).width + 56;
+    panel(g, w / 2 - tw / 2, 26, tw, 48, 0.9);
+    g.fillStyle = '#fff3d6';
+    g.fillText(state.toast.text, w / 2, 58);
+  }
+}
+
+function drawMinimap(g, view, state, terrain, t) {
+  const mw = 252, mh = 186;
+  const x = view.w - mw - 18, y = 16;
+  panel(g, x - 6, y - 6, mw + 12, mh + 34, 0.82);
+  g.save();
+  g.beginPath(); g.roundRect(x, y, mw, mh, 10); g.clip();
+  g.drawImage(terrain, x, y, mw, mh);
+  g.fillStyle = 'rgba(20,40,60,0.12)';
+  g.fillRect(x, y, mw, mh);
+  const sx = mw / WORLD.w, sy = mh / WORLD.h;
+  if (state.quest && state.quest.target) {
+    g.strokeStyle = 'rgba(255,205,90,0.95)'; g.lineWidth = 3; g.lineCap = 'round';
+    g.setLineDash([1, 9]); g.lineDashOffset = -t * 22;
+    g.beginPath();
+    g.moveTo(x + state.player.x * sx, y + state.player.y * sy);
+    g.lineTo(x + state.quest.target.x * sx, y + state.quest.target.y * sy);
+    g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#ffd166';
+    g.font = '18px Georgia'; g.textAlign = 'center';
+    g.fillText('✦', x + state.quest.target.x * sx, y + state.quest.target.y * sy + 6);
+  }
+  for (const lm of LANDMARKS) {
+    g.fillStyle = lm.color;
+    g.beginPath(); g.arc(x + lm.x * sx, y + lm.y * sy, 4, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(20,28,36,0.8)'; g.lineWidth = 1.4; g.stroke();
+  }
+  // Player arrow.
+  const px = x + state.player.x * sx, py = y + state.player.y * sy;
+  g.save(); g.translate(px, py); g.rotate(Math.atan2(state.player.vy, state.player.vx) || 0);
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.moveTo(9, 0); g.lineTo(-6, -6); g.lineTo(-3, 0); g.lineTo(-6, 6); g.closePath(); g.fill();
+  g.strokeStyle = '#14524c'; g.lineWidth = 1.6; g.stroke();
+  g.restore();
+  g.restore();
+  g.fillStyle = '#ffd98a'; g.font = '700 14px ' + SANS; g.textAlign = 'left';
+  g.fillText('EMBERFALL VALE', x + 2, y + mh + 22);
+  g.fillStyle = '#d8e6ee'; g.textAlign = 'right';
+  g.fillText('M — map', x + mw - 2, y + mh + 22);
+}
+
+export function drawMap(g, view, state, terrain, t) {
+  const { w, h } = view;
+  g.fillStyle = 'rgba(10,16,24,0.72)';
+  g.fillRect(0, 0, w, h);
+  const mw = Math.min(w - 90, (h - 176) * WORLD.w / WORLD.h), mh = mw * WORLD.h / WORLD.w;
+  const x = (w - mw) / 2, y = (h - mh) / 2 + 16;
+  // Parchment.
+  g.fillStyle = '#e9d9ae';
+  g.beginPath(); g.roundRect(x - 26, y - 58, mw + 52, mh + 104, 18); g.fill();
+  g.strokeStyle = '#a8845a'; g.lineWidth = 4; g.stroke();
+  g.fillStyle = '#4a3826';
+  g.font = '700 34px ' + FONT; g.textAlign = 'center';
+  g.fillText('Map of Emberfall Vale', w / 2, y - 16);
+  g.save();
+  g.beginPath(); g.roundRect(x, y, mw, mh, 12); g.clip();
+  g.drawImage(terrain, x, y, mw, mh);
+  const sx = mw / WORLD.w, sy = mh / WORLD.h;
+  if (state.quest && state.quest.target) {
+    g.strokeStyle = 'rgba(200,120,20,0.95)'; g.lineWidth = 5; g.lineCap = 'round';
+    g.setLineDash([2, 18]); g.lineDashOffset = -t * 36;
+    g.beginPath();
+    g.moveTo(x + state.player.x * sx, y + state.player.y * sy);
+    g.quadraticCurveTo(
+      x + (state.player.x + state.quest.target.x) / 2 * sx,
+      y + ((state.player.y + state.quest.target.y) / 2 - 80) * sy,
+      x + state.quest.target.x * sx, y + state.quest.target.y * sy);
+    g.stroke(); g.setLineDash([]);
+  }
+  for (const shard of state.shards) {
+    if (shard.taken) continue;
+    g.fillStyle = '#ff8c42';
+    g.save(); g.translate(x + shard.x * sx, y + shard.y * sy); g.rotate(Math.PI / 4);
+    g.fillRect(-4, -4, 8, 8); g.restore();
+  }
+  for (const lm of LANDMARKS) {
+    const lx = x + lm.x * sx, ly = y + lm.y * sy;
+    g.fillStyle = 'rgba(255,248,232,0.92)';
+    g.beginPath(); g.arc(lx, ly, 15, 0, 7); g.fill();
+    g.strokeStyle = '#8a6844'; g.lineWidth = 2.4; g.stroke();
+    g.fillStyle = '#6e4a2c'; g.font = '17px Georgia'; g.textAlign = 'center';
+    g.fillText(lm.icon, lx, ly + 6);
+    g.font = '700 17px ' + FONT;
+    const tw = g.measureText(lm.name).width + 14;
+    g.fillStyle = 'rgba(255,248,232,0.88)';
+    g.beginPath(); g.roundRect(lx - tw / 2, ly + 19, tw, 24, 7); g.fill();
+    g.fillStyle = '#4a3826';
+    g.fillText(lm.name, lx, ly + 37);
+  }
+  // You are here.
+  const px = x + state.player.x * sx, py = y + state.player.y * sy;
+  g.strokeStyle = '#c0392b'; g.lineWidth = 3.4;
+  g.beginPath(); g.arc(px, py, 13 + Math.sin(t * 4) * 2.4, 0, 7); g.stroke();
+  g.fillStyle = '#c0392b';
+  g.beginPath(); g.arc(px, py, 5.4, 0, 7); g.fill();
+  g.font = '700 16px ' + SANS;
+  g.fillText('YOU', px, py - 22);
+  g.restore();
+  g.fillStyle = '#6e5133'; g.font = '600 16px ' + SANS; g.textAlign = 'center';
+  g.fillText('Gold dashes — your route · ◆ ember shard · Press M or Esc to return to the vale', w / 2, y + mh + 36);
+}
+
+export function drawDialogue(g, view, dialogue) {
+  const { w, h } = view;
+  const bw = Math.min(w - 80, 880), bh = 138;
+  const x = (w - bw) / 2, y = h - bh - 64;
+  panel(g, x, y, bw, bh, 0.92);
+  g.textAlign = 'left';
+  g.fillStyle = '#ffd98a'; g.font = '700 20px ' + FONT;
+  g.fillText(dialogue.speaker, x + 30, y + 40);
+  g.fillStyle = '#fff8e8'; g.font = '19px ' + SANS;
+  // Simple word wrap.
+  const words = dialogue.text.split(' ');
+  let line = '', ly = y + 72;
+  for (const word of words) {
+    if (g.measureText(line + word).width > bw - 60) {
+      g.fillText(line, x + 30, ly); ly += 27; line = '';
+    }
+    line += word + ' ';
+  }
+  g.fillText(line, x + 30, ly);
+  g.fillStyle = '#ffd98a'; g.font = '600 15px ' + SANS; g.textAlign = 'right';
+  g.fillText(dialogue.last ? 'E / Click — close' : 'E / Click — continue ▸', x + bw - 26, y + bh - 18);
+}
+
+export function drawTitle(g, view, state, t) {
+  const { w, h } = view;
+  const grad = g.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(10,20,34,0.30)');
+  grad.addColorStop(0.55, 'rgba(10,20,34,0.08)');
+  grad.addColorStop(1, 'rgba(10,20,34,0.62)');
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  g.textAlign = 'center';
+  g.shadowColor = 'rgba(0,0,0,0.55)'; g.shadowBlur = 18; g.shadowOffsetY = 4;
+  g.fillStyle = '#ffd98a'; g.font = '700 26px ' + SANS;
+  g.fillText('✦  A LANTERNKEEPER\u2019S CROSSING  ✦', w / 2, h * 0.20);
+  g.fillStyle = '#fff8e8';
+  g.font = `700 ${Math.min(96, w * 0.085)}px ${FONT}`;
+  g.fillText('Emberfall Vale', w / 2, h * 0.20 + 92);
+  g.shadowBlur = 10;
+  g.font = 'italic 23px ' + FONT;
+  g.fillStyle = '#ffe9c4';
+  g.fillText('Cross the vale on foot, horseback and by boat. Help its people. Relight the Starspire beacon.', w / 2, h * 0.20 + 140);
+  g.shadowBlur = 0; g.shadowOffsetY = 0;
+  const bw = 560, bh = 252, x = w / 2 - bw / 2, y = h * 0.52;
+  panel(g, x, y, bw, bh, 0.82);
+  g.fillStyle = '#ffd98a'; g.font = '700 19px ' + SANS;
+  g.fillText('HOW TO PLAY', w / 2, y + 38);
+  g.font = '17px ' + SANS;
+  CONTROLS.forEach(([key, what], i) => {
+    g.textAlign = 'right'; g.fillStyle = '#ffd98a';
+    g.fillText(key, w / 2 - 16, y + 74 + i * 27);
+    g.textAlign = 'left'; g.fillStyle = '#eef4f6';
+    g.fillText(what, w / 2 + 16, y + 74 + i * 27);
+  });
+  g.textAlign = 'center';
+  const pulse = 0.72 + Math.sin(t * 3.2) * 0.28;
+  g.fillStyle = `rgba(255,217,138,${pulse})`;
+  g.font = '700 27px ' + FONT;
+  g.fillText(state.hasSave ? 'Press Enter to continue your crossing' : 'Press Enter or click to begin', w / 2, y + bh + 56);
+}
+
+export function drawWin(g, view, state, t) {
+  const { w, h } = view;
+  g.fillStyle = 'rgba(12,20,36,0.55)';
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 70; i++) {
+    const fx = (i * 137 + Math.sin(t + i) * 30) % w;
+    const fy = (i * 89 + t * 26) % h;
+    g.globalAlpha = 0.4 + 0.5 * Math.abs(Math.sin(t * 2 + i));
+    g.fillStyle = ['#ffd166', '#ff9e6b', '#a8e6ff'][i % 3];
+    g.beginPath(); g.arc(fx, fy, 3, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+  const bw = 640, bh = 330, x = w / 2 - bw / 2, y = h / 2 - bh / 2;
+  panel(g, x, y, bw, bh, 0.92);
+  g.textAlign = 'center';
+  g.fillStyle = '#ffd98a'; g.font = '44px Georgia';
+  g.fillText('★', w / 2, y + 66);
+  g.fillStyle = '#fff8e8'; g.font = '700 42px ' + FONT;
+  g.fillText('The Beacon Burns Again', w / 2, y + 122);
+  g.font = '19px ' + SANS; g.fillStyle = '#d8e6ee';
+  const mins = Math.floor(state.elapsed / 60), secs = Math.floor(state.elapsed % 60);
+  g.fillText(`You crossed Emberfall Vale in ${mins}:${String(secs).padStart(2, '0')} · ${state.shardsTaken} / 12 ember shards found`, w / 2, y + 168);
+  g.fillText('Mayor Bram has already ordered a feast. Biscuit the horse is invited.', w / 2, y + 200);
+  g.fillStyle = '#ffd98a'; g.font = '700 21px ' + FONT;
+  g.fillText('Press Enter to keep exploring the vale', w / 2, y + 268);
+}
