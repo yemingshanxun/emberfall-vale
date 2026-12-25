@@ -35,6 +35,10 @@ export const LANDMARKS = [
   { id: 'farm',    name: 'Amber Farm',       x: 980,  y: 1760, icon: '❀', color: '#ffc98a' },
   { id: 'falls',   name: 'Ember Falls',      x: 1620, y: 340,  icon: '≋', color: '#a8e6ff' },
   { id: 'hollow',  name: "Alpha's Hollow",   x: 2520, y: 620,  icon: '♞', color: '#ff9e8a' },
+  { id: 'stones',  name: 'Standing Stones',  x: 420,  y: 2050, icon: '♜', color: '#c8d8c8' },
+  { id: 'springs', name: 'Ember Springs',    x: 1880, y: 1420, icon: '♨', color: '#ffb0a0' },
+  { id: 'cave',    name: 'Crystal Hollow',   x: 2980, y: 980,  icon: '◇', color: '#b8e6ff' },
+  { id: 'orchard', name: 'Cider Orchard',    x: 1420, y: 2150, icon: '❦', color: '#ffc4d6' },
 ];
 
 // The lantern route: the road network, drawn as worn paths with lantern posts.
@@ -66,6 +70,10 @@ export const NPCS = [
   { id: 'wren',  name: 'Wren',           x: 840,  y: 1220, coat: '#4a9e8e', hat: '#2f6b5e', role: 'chat', wander: 110 },
   { id: 'tomas', name: 'Farmer Tomas',   x: 1010, y: 1820, coat: '#7a8e3c', hat: '#d9b96a', role: 'chat', wander: 70 },
   { id: 'juno',  name: 'Juno',           x: 2050, y: 980,  coat: '#9e4a7a', hat: '#5e2a46', role: 'chat', wander: 130 },
+  { id: 'fenn',  name: 'Fenn the Fisher',x: 2320, y: 1880, coat: '#2e6b8e', hat: '#d9b96a', role: 'chat', wander: 60 },
+  { id: 'alba',  name: 'Alba',           x: 1050, y: 1700, coat: '#c45a7a', hat: '#f2e2c4', role: 'chat', wander: 100 },
+  { id: 'rowan', name: 'Rowan',          x: 1980, y: 860,  coat: '#4a6b3c', hat: '#2f4a26', role: 'chat', wander: 120 },
+  { id: 'sable', name: 'Sable',          x: 660,  y: 560,  coat: '#5a3c7a', hat: '#2a1e3e', role: 'chat', wander: 80 },
 ];
 
 export const SHARDS = [
@@ -407,3 +415,21 @@ export function paintTerrain() {
   }
   return c;
 }
+
+// 24 star motes drift off the lantern route — one reward in every biome,
+// so choosing a detour always pays. Gathered by walking through them.
+export const MOTES = [
+  [340, 1180], [820, 820], [1240, 980], [1620, 620], [2060, 620], [2520, 420],
+  [3020, 1180], [2760, 1080], [2280, 1420], [1880, 1180], [1420, 1720], [1020, 1300],
+  [560, 1720], [300, 2220], [760, 2280], [1240, 2280], [1760, 2220], [2380, 1600],
+  [3060, 1960], [2620, 2280], [420, 320], [980, 340], [1980, 320], [3160, 700],
+].map(([x, y], i) => ({ id: i, x, y, taken: false }));
+
+// Fishing jetties and quiet shores: press F to cast, F again on the bite.
+export const FISHING_SPOTS = [
+  { name: 'Lantern Harbor jetty', x: 2280, y: 2010 },
+  { name: 'the Sunken Ruins shore', x: 2280, y: 1560 },
+  { name: 'Ember Falls pool', x: 1430, y: 560 },
+  { name: 'the old river bridge', x: 1380, y: 900 },
+  { name: 'Amber Farm pond bank', x: 1560, y: 1900 },
+];

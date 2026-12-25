@@ -10,6 +10,11 @@ import {
   drawScene, drawHud, drawMap, drawDialogue, drawTitle, drawWin, daylightAt,
 } from './render.js';
 import { sfx, ambient, setMuted, isMuted } from './audio.js';
+import {
+  createExplorationState, updateLandmarkDiscovery, updateStarMotes,
+  updateEmberFox, castFishingLine, updateFishing, nearestFishingSpot,
+  drawExplorationJournal,
+} from './systems.js';
 
 const canvas = document.getElementById('game');
 const g = canvas.getContext('2d');
@@ -53,6 +58,7 @@ const state = {
   shards: SHARDS.map((s) => ({ ...s })),
   herbs: HERBS.map((s) => ({ ...s })),
   wolves: [],
+  explore: createExplorationState(),
   hasSave: false,
 };
 Object.defineProperty(state, 'quest', { get() { return QUESTS[state.questIndex]; } });
@@ -90,6 +96,10 @@ function save() {
       herbs: state.herbs.map((s) => s.taken),
       braziers: BRAZIERS.map((b) => b.lit),
       x: state.player.x, y: state.player.y, elapsed: state.elapsed,
+      motes: state.explore.motes.map((m) => m.taken),
+      motesTaken: state.explore.motesTaken,
+      discovered: [...state.explore.discovered],
+      fishCaught: state.explore.fishCaught,
     }));
   } catch { /* storage unavailable: play on */ }
 }
@@ -112,6 +122,10 @@ function load() {
     state.tonics = data.tonics ?? 1;
     state.alphaDown = !!data.alphaDown;
     (data.herbs || []).forEach((taken, i) => { if (state.herbs[i]) state.herbs[i].taken = !!taken; });
+    (data.motes || []).forEach((taken, i) => { if (state.explore.motes[i]) state.explore.motes[i].taken = !!taken; });
+    state.explore.motesTaken = data.motesTaken || 0;
+    state.explore.discovered = new Set(data.discovered || []);
+    state.explore.fishCaught = data.fishCaught || 0;
     if (state.alphaDown) {
       const alpha = state.wolves.find((wolf) => wolf.alpha);
       if (alpha) alpha.hp = 0;
@@ -131,6 +145,10 @@ if (shot) {
       state.timeOfDay = 0.735; state.questIndex = 1; state.progress = 1;
       state.shardsTaken = 1; state.shards[0].taken = true;
       state.herbsHeld = 2; state.tonics = 1;
+      state.explore.motesTaken = 7; state.explore.fishCaught = 3;
+      state.explore.discovered = new Set(['town', 'windmill', 'shrine', 'farm', 'grove']);
+      state.explore.fox.x = 650; state.explore.fox.y = 1320; state.explore.fox.dir = 1;
+      state.explore.motes.forEach((m, i) => { m.taken = i < 5; });
     },
     2: () => { // Sailing the lake at dawn over the glowing sunken ruins.
       state.player.x = 2520; state.player.y = 1720; state.player.dir = 1;
@@ -138,6 +156,9 @@ if (shot) {
       state.boat.x = 2520; state.boat.y = 1720;
       state.timeOfDay = 0.285; state.questIndex = 5; state.progress = 0;
       state.shardsTaken = 6; state.herbsHeld = 3; state.tonics = 2;
+      state.explore.motesTaken = 13; state.explore.fishCaught = 8;
+      state.explore.discovered = new Set(['town','windmill','shrine','farm','grove','harbor','ruins','falls']);
+      state.explore.fox.x = 2265; state.explore.fox.y = 2045; state.explore.fox.dir = 1;
     },
     3: () => { // Night battle: staff mid-swing against the Alpha and its pack.
       state.player.x = 2440; state.player.y = 660; state.player.dir = 1;
@@ -145,6 +166,9 @@ if (shot) {
       state.horse.x = 2300; state.horse.y = 760;
       state.timeOfDay = 0.94; state.questIndex = 3; state.progress = 1;
       state.shardsTaken = 5; state.herbsHeld = 1; state.tonics = 2;
+      state.explore.motesTaken = 11; state.explore.fishCaught = 5;
+      state.explore.discovered = new Set(['town','windmill','shrine','farm','grove','hollow','falls']);
+      state.explore.fox.x = 2380; state.explore.fox.y = 730; state.explore.fox.dir = 1;
       const alpha = state.wolves.find((wolf) => wolf.alpha);
       if (alpha) { alpha.x = 2565; alpha.y = 640; alpha.dir = -1; alpha.hp = 8; alpha.state = 'windup'; alpha.flash = 0.12; }
       state.wolves[4].x = 2330; state.wolves[4].y = 580; state.wolves[4].dir = 1; state.wolves[4].state = 'chase';
@@ -163,6 +187,9 @@ if (shot) {
       state.timeOfDay = 0.9; state.questIndex = 6; state.progress = 1;
       state.shardsTaken = 9; state.beaconLit = true;
       state.herbsHeld = 4; state.tonics = 3;
+      state.explore.motesTaken = 21; state.explore.fishCaught = 12;
+      state.explore.discovered = new Set(['town','windmill','shrine','farm','grove','harbor','ruins','falls','hollow','tower','stones','springs']);
+      state.explore.fox.x = 2660; state.explore.fox.y = 540; state.explore.fox.dir = 1;
       for (let i = 0; i < 40; i++) {
         state.particles.push({
           x: 2860 + (Math.random() - 0.5) * 420, y: 200 + Math.random() * 260,
@@ -209,7 +236,9 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (key === 'm') { state.showMap = !state.showMap; sfx.talk(); }
-  if (key === 'escape') { state.showMap = false; state.dialogue = null; }
+  if (key === 'j') { state.explore.showJournal = !state.explore.showJournal; sfx.talk(); }
+  if (key === 'f') { if (!castFishingLine(state, toast, burst, sfx)) toast('Find a jetty or quiet shore to fish (🎣 spots on the map route)', 2.2); else save(); }
+  if (key === 'escape') { state.showMap = false; state.dialogue = null; state.explore.showJournal = false; }
   if (key === 'n') { setMuted(!isMuted()); toast(isMuted() ? 'Sound off' : 'Sound on', 1.6); }
   if (key === 'e') interact();
   if (key === 'c') craftTonic();
@@ -694,13 +723,23 @@ function update(dt, t) {
   }
   state.particles = state.particles.filter((pt) => pt.life > 0);
 
+  // Exploration systems: discovery, motes, companion, fishing.
+  if (state.started && !state.won) {
+    updateLandmarkDiscovery(state, toast, burst);
+    updateStarMotes(state, dt, t, toast, burst, sfx);
+    updateEmberFox(state, dt, t, toast, burst);
+    updateFishing(state, dt, toast, sfx);
+  }
+
   // Context prompt.
   state.prompt = null;
   if (state.started && !state.dialogue && !state.showMap && !state.won) {
     const npc = nearestNpc();
     if (p.mount === 'horse') state.prompt = 'E — Dismount Biscuit';
     else if (p.mount === 'boat') state.prompt = 'E — Step ashore';
+    else if (state.explore.fishing) state.prompt = state.explore.fishing.phase === 'bite' ? 'F — REEL IT IN!' : '🎣 Waiting for a bite… (F to give up)';
     else if (npc) state.prompt = `E — Talk to ${npc.name}`;
+    else if (nearestFishingSpot(state)) state.prompt = 'F — Cast a fishing line';
     else if (BRAZIERS.some((b) => !b.lit && Math.hypot(b.x - p.x, b.y - p.y) < 86)) state.prompt = 'E — Light the brazier';
     else if (!state.beaconLit && Math.hypot(2860 - p.x, 430 - p.y) < 150) state.prompt = 'E — Relight the Starspire beacon';
     else if (Math.hypot(state.horse.x - p.x, state.horse.y - p.y) < 96) state.prompt = 'E — Ride Biscuit the horse';
@@ -735,13 +774,21 @@ function frame(now) {
   }
   const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
   const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
-  const camX = Math.max(0, Math.min(WORLD.w - w, focusX - w / 2)) + shakeX;
-  const camY = Math.max(0, Math.min(WORLD.h - h, focusY - h / 2)) + shakeY;
+  // A wider lens than v2: the camera frames the distance, so landmarks
+  // and the horizon pull the player forward.
+  const zoom = 0.84;
+  const vw = w / zoom, vh = h / zoom;
+  const camX = Math.max(0, Math.min(WORLD.w - vw, focusX - vw / 2)) + shakeX;
+  const camY = Math.max(0, Math.min(WORLD.h - vh, focusY - vh / 2)) + shakeY;
   const view = { camX, camY, w, h };
 
-  drawScene(g, view, state, terrain, t);
+  g.save();
+  g.scale(zoom, zoom);
+  drawScene(g, { camX, camY, w: vw, h: vh }, state, terrain, t);
+  g.restore();
   if (state.started) drawHud(g, view, state, terrain, t);
   if (state.showMap) drawMap(g, view, state, terrain, t);
+  if (state.explore.showJournal) drawExplorationJournal(g, view, state);
   if (state.dialogue) drawDialogue(g, view, state.dialogue);
   if (!state.started) drawTitle(g, view, state, t);
   if (state.won) drawWin(g, view, state, t);
@@ -751,4 +798,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // A tiny handle for automated checks; harmless in play.
-window.__emberfall = { state, version: '1.0.0' };
+window.__emberfall = { state, version: '3.0.0' };

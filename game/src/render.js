@@ -6,6 +6,7 @@ import {
   BUSHES, LANTERNS, PROPS, WATERFALL,
 } from './world.js';
 import { CONTROLS } from './quests.js';
+import { drawStarMotes, drawEmberFox, drawFishingLine } from './systems.js';
 
 const FONT = 'Georgia, "Times New Roman", serif';
 const SANS = 'system-ui, "Segoe UI", sans-serif';
@@ -573,10 +574,106 @@ function drawWaterfall(g, t) {
   g.restore();
 }
 
+// The horizon: distant peaks, the Starspire silhouette and a turning
+// windmill on a sky band that parallaxes against the camera, so every
+// view frames the distance and landmarks pull you forward.
+export function drawHorizonSkyline(g, view, state, t) {
+  const { camX, w } = view;
+  const night = 1 - daylightAt(state.timeOfDay);
+  const H = 118;
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  const dusk = Math.max(0, 1 - Math.abs(state.timeOfDay - 0.75) * 6)
+    + Math.max(0, 1 - Math.abs(state.timeOfDay - 0.27) * 6);
+  sky.addColorStop(0, night > 0.6 ? 'rgba(16,26,64,0.96)' : dusk > 0.4 ? 'rgba(120,90,160,0.92)' : 'rgba(120,190,235,0.92)');
+  sky.addColorStop(0.75, night > 0.6 ? 'rgba(40,54,104,0.9)' : dusk > 0.4 ? 'rgba(255,150,100,0.88)' : 'rgba(190,228,250,0.88)');
+  sky.addColorStop(1, 'rgba(255,220,170,0)');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, w, H);
+  // Sun or moon riding the sky band.
+  const sunX = w * (0.12 + state.timeOfDay * 0.76);
+  if (night < 0.75) glow(g, sunX, 44, 130, '255,190,100');
+  g.fillStyle = night > 0.6 ? '#f4f0dc' : '#fff3c4';
+  g.beginPath(); g.arc(sunX, 44, night > 0.6 ? 17 : 22, 0, 7); g.fill();
+  // Two parallax ridges.
+  for (const [par, base, amp, col] of [
+    [0.06, 104, 46, night > 0.6 ? 'rgba(52,66,110,0.85)' : 'rgba(110,140,175,0.75)'],
+    [0.14, 118, 58, night > 0.6 ? 'rgba(30,42,78,0.95)' : 'rgba(74,104,128,0.9)'],
+  ]) {
+    g.fillStyle = col;
+    g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= w; x += 26) {
+      const wx = x + camX * par;
+      const y = base - amp * (0.45 + 0.55 * Math.abs(Math.sin(wx * 0.006 + par * 40))
+        * Math.abs(Math.sin(wx * 0.0017 + 2)));
+      g.lineTo(x, y);
+    }
+    g.lineTo(w, H); g.closePath(); g.fill();
+    // Snow caps on the far ridge.
+    if (par < 0.1) {
+      g.fillStyle = night > 0.6 ? 'rgba(220,232,250,0.8)' : 'rgba(255,255,255,0.9)';
+      for (let x = 30; x < w; x += 190) {
+        const wx = x + camX * par;
+        const y = base - amp * (0.45 + 0.55 * Math.abs(Math.sin(wx * 0.006 + par * 40))
+          * Math.abs(Math.sin(wx * 0.0017 + 2)));
+        g.beginPath(); g.moveTo(x - 13, y + 13); g.lineTo(x, y - 2); g.lineTo(x + 13, y + 13);
+        g.lineTo(x + 4, y + 8); g.lineTo(x, y + 14); g.lineTo(x - 4, y + 8); g.closePath(); g.fill();
+      }
+    }
+  }
+  // The Starspire beacon and Gale Windmill silhouettes, placed by bearing:
+  // they slide along the horizon as you cross the vale.
+  const bearing = (lx) => w / 2 + (lx - (camX + w / 2)) * 0.16;
+  const towerX = bearing(2860);
+  if (towerX > -60 && towerX < w + 60) {
+    g.fillStyle = night > 0.6 ? 'rgba(24,34,68,0.98)' : 'rgba(58,82,108,0.95)';
+    g.beginPath();
+    g.moveTo(towerX - 15, H); g.lineTo(towerX - 8, 38); g.lineTo(towerX + 8, 38);
+    g.lineTo(towerX + 15, H); g.closePath(); g.fill();
+    g.fillRect(towerX - 12, 26, 24, 14);
+    const lit = state.beaconLit || night > 0.4;
+    if (lit) glow(g, towerX, 30, 66, '255,190,90');
+    g.fillStyle = lit ? '#ffd166' : '#cfe0ee';
+    g.beginPath(); g.arc(towerX, 30, 6, 0, 7); g.fill();
+    if (state.beaconLit) { // sweeping beam
+      const a = Math.sin(t * 0.7) * 0.9;
+      g.save(); g.globalAlpha = 0.3; g.fillStyle = '#ffe9a8';
+      g.beginPath(); g.moveTo(towerX, 30);
+      g.lineTo(towerX + Math.sin(a) * 420, 30 + Math.cos(a) * 60 - 26);
+      g.lineTo(towerX + Math.sin(a) * 420, 30 + Math.cos(a) * 60 + 26);
+      g.closePath(); g.fill(); g.restore();
+    }
+  }
+  const millX = bearing(1150);
+  if (millX > -60 && millX < w + 60) {
+    g.fillStyle = night > 0.6 ? 'rgba(24,34,68,0.95)' : 'rgba(66,92,116,0.92)';
+    g.beginPath();
+    g.moveTo(millX - 12, H); g.lineTo(millX - 6, 58); g.lineTo(millX + 6, 58);
+    g.lineTo(millX + 12, H); g.closePath(); g.fill();
+    g.save(); g.translate(millX, 52); g.rotate(t * 0.55);
+    g.fillRect(-3, -34, 6, 68); g.fillRect(-34, -3, 68, 6);
+    g.restore();
+  }
+  // Drifting clouds.
+  g.fillStyle = night > 0.6 ? 'rgba(200,214,245,0.16)' : 'rgba(255,255,255,0.75)';
+  for (let i = 0; i < 6; i++) {
+    const cx = ((i * 331 + t * (7 + i * 2) - camX * 0.03) % (w + 320) + w + 320) % (w + 320) - 160;
+    const cy = 22 + (i * 29) % 52;
+    g.beginPath();
+    g.ellipse(cx, cy, 54, 13, 0, 0, 7);
+    g.ellipse(cx + 34, cy + 5, 38, 10, 0, 0, 7);
+    g.ellipse(cx - 36, cy + 6, 34, 9, 0, 0, 7);
+    g.fill();
+  }
+}
+
 export function drawScene(g, view, state, terrain, t) {
   const { camX, camY, w, h } = view;
   const night = 1 - daylightAt(state.timeOfDay);
+  g.save();
+  g.filter = 'saturate(1.28) contrast(1.06)';
   g.drawImage(terrain, camX, camY, w, h, 0, 0, w, h);
+  g.restore();
+  drawHorizonSkyline(g, view, state, t);
   g.save();
   g.translate(-camX, -camY);
 
@@ -688,6 +785,11 @@ export function drawScene(g, view, state, terrain, t) {
     g.restore();
   }
 
+  if (state.explore) {
+    drawStarMotes(g, view, state, t);
+    drawFishingLine(g, state, t);
+  }
+
   // Everything with feet, sorted by depth so the world overlaps correctly.
   const actors = [];
   for (const tree of TREES) {
@@ -785,6 +887,9 @@ export function drawScene(g, view, state, terrain, t) {
       if (night > 0.15) glow(g, tipX, tipY + 4, 150 + night * 90);
     },
   });
+  if (state.explore) {
+    actors.push({ y: state.explore.fox.y, draw: () => drawEmberFox(g, state, t) });
+  }
   actors.sort((a, b) => a.y - b.y);
   for (const actor of actors) actor.draw();
 
@@ -976,12 +1081,25 @@ export function drawHud(g, view, state, terrain, t) {
     g.fillText(tip, w / 2, 109);
   }
 
+  // Exploration strip: every system at a glance.
+  if (state.explore) {
+    const ex = state.explore;
+    panel(g, 18, 146, 500, 40, 0.72);
+    g.font = '700 16px ' + SANS; g.textAlign = 'left';
+    g.fillStyle = '#a8e6ff';
+    g.fillText(`✦ ${ex.motesTaken}/24 motes`, 36, 172);
+    g.fillStyle = '#ffd98a';
+    g.fillText(`⌂ ${ex.discovered.size}/${LANDMARKS.length} landmarks`, 160, 172);
+    g.fillStyle = '#a8ecc8';
+    g.fillText(`🎣 ${ex.fishCaught} fish · J journal`, 344, 172);
+  }
+
   drawMinimap(g, view, state, terrain, t);
 
   // Controls hint.
   g.textAlign = 'center';
   g.font = '600 15px ' + SANS;
-  const hint = 'WASD move · Shift run · E interact · Click swing · C craft tonic · Q drink · M map';
+  const hint = 'WASD move · E interact · Click swing · C/Q tonic · F fish · J journal · M map';
   const hw = g.measureText(hint).width + 36;
   panel(g, w / 2 - hw / 2, h - 46, hw, 32, 0.6);
   g.fillStyle = '#e8f0f4';
@@ -1146,7 +1264,7 @@ export function drawTitle(g, view, state, t) {
   g.shadowBlur = 10;
   g.font = 'italic 23px ' + FONT;
   g.fillStyle = '#ffe9c4';
-  g.fillText('Cross the vale on foot, horseback and by boat. Help its people. Relight the Starspire beacon.', w / 2, h * 0.20 + 140);
+  g.fillText('7 biomes · 14 landmarks · 12 townsfolk · 24 star motes · horse, boat & Ember the fox', w / 2, h * 0.20 + 140);
   g.shadowBlur = 0; g.shadowOffsetY = 0;
   const bw = 560, bh = 282, x = w / 2 - bw / 2, y = h * 0.50;
   panel(g, x, y, bw, bh, 0.82);

@@ -97,6 +97,22 @@ export const SMALL_TALK = {
   mira: [['Mira the Miller', 'Wind\u2019s fair today. The sails are singing.']],
   odo: [['Old Odo', 'The moths say hello. They rarely bother.']],
   selin: [['Selin of the Harbor', 'Boat\u2019s yours. Bring her back with stories.']],
+  fenn: [
+    ['Fenn the Fisher', 'Press F at the jetty to cast. When the bobber flashes, press F again \u2014 fast!'],
+    ['Fenn the Fisher', 'Golden koi? One in seven, maybe. Selin trades a tonic for one.'],
+  ],
+  alba: [
+    ['Alba', 'Star motes drift where the roads don\u2019t go. Twenty-four of them. I\u2019ve found three.'],
+    ['Alba', 'Your journal \u2014 press J \u2014 keeps count of everything. Landmarks too.'],
+  ],
+  rowan: [
+    ['Rowan', 'The grove path forks three ways. Every fork pays: motes, herbs, or trouble.'],
+    ['Rowan', 'Ember the fox follows lanternkeepers. She digs up moonherbs. Good girl.'],
+  ],
+  sable: [
+    ['Sable', 'Fourteen named places in this vale. Walk close and the journal names them for you.'],
+    ['Sable', 'Crystal Hollow glitters east of the lake. Go at dusk. Trust me.'],
+  ],
 };
 
 export const CONTROLS = [
@@ -105,6 +121,7 @@ export const CONTROLS = [
   ['E', 'Talk · interact · mount horse · board boat'],
   ['Click / Space', 'Swing lantern staff'],
   ['C / Q', 'Craft tonic (3 moonherbs) / drink it'],
+  ['F / J', 'Fish at jetties / traveller\u2019s journal'],
   ['M', 'Map of the vale'],
   ['N', 'Sound on / off'],
   ['Esc', 'Close map / dialogue'],
