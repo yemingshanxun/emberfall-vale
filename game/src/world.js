@@ -33,6 +33,8 @@ export const LANDMARKS = [
   { id: 'grove',   name: 'Whisper Grove',    x: 2050, y: 900,  icon: '♣', color: '#b5e7a0' },
   { id: 'ruins',   name: 'Sunken Ruins',     x: 2620, y: 1780, icon: '◆', color: '#9fd8d2' },
   { id: 'farm',    name: 'Amber Farm',       x: 980,  y: 1760, icon: '❀', color: '#ffc98a' },
+  { id: 'falls',   name: 'Ember Falls',      x: 1620, y: 340,  icon: '≋', color: '#a8e6ff' },
+  { id: 'hollow',  name: "Alpha's Hollow",   x: 2520, y: 620,  icon: '♞', color: '#ff9e8a' },
 ];
 
 // The lantern route: the road network, drawn as worn paths with lantern posts.
@@ -78,6 +80,48 @@ export const BRAZIERS = [
 export const WOLF_DENS = [
   { x: 1280, y: 700 }, { x: 1960, y: 760 }, { x: 2520, y: 620 }, { x: 1500, y: 2050 },
 ];
+
+// The Alpha: a boss wolf that dens in the hollow east of Whisper Grove.
+export const ALPHA_DEN = { x: 2520, y: 620 };
+// Ember Falls: the river drops off a cliff in the snowy north.
+export const WATERFALL = { x: 1545, y: 300, w: 150, h: 210 };
+
+// Market stalls crowd the town plaza; crates and barrels line the harbor.
+export const STALLS = [
+  { x: 585, y: 1135, c: '#c0392b' }, { x: 585, y: 1245, c: '#38618c' },
+  { x: 935, y: 1135, c: '#3f7d6b' }, { x: 935, y: 1245, c: '#c47b3a' },
+  { x: 665, y: 1045, c: '#7a5a9e' }, { x: 855, y: 1045, c: '#b4503c' },
+];
+export const PROPS = [
+  ...STALLS.map((s) => ({ ...s, kind: 'stall' })),
+  { x: 2200, y: 1890, kind: 'barrels' }, { x: 2400, y: 2010, kind: 'crates' },
+  { x: 1010, y: 1700, kind: 'hay' }, { x: 880, y: 1830, kind: 'hay' },
+  { x: 480, y: 430, kind: 'stones' }, { x: 640, y: 430, kind: 'stones' },
+  { x: 2740, y: 520, kind: 'crystals' }, { x: 2980, y: 540, kind: 'crystals' },
+  { x: 2050, y: 1020, kind: 'stones' }, { x: 1700, y: 470, kind: 'crystals' },
+];
+
+// Lantern posts march along every road — the route is lit, day and night.
+export const LANTERNS = [];
+for (const road of ROADS) {
+  for (let i = 0; i < road.length - 1; i++) {
+    const [ax, ay] = road[i], [bx, by] = road[i + 1];
+    const d = Math.hypot(bx - ax, by - ay);
+    const steps = Math.floor(d / 210);
+    for (let k = 1; k <= steps; k++) {
+      const f = k / (steps + 1);
+      const side = (k % 2 ? 1 : -1) * 34;
+      const nx = -(by - ay) / (d || 1), ny = (bx - ax) / (d || 1);
+      LANTERNS.push({ x: ax + (bx - ax) * f + nx * side, y: ay + (by - ay) * f + ny * side });
+    }
+  }
+}
+
+// Moonherbs for crafting tonics (3 herbs -> 1 tonic, press C; Q drinks it).
+export const HERBS = [
+  [640, 1420], [1120, 880], [430, 980], [1760, 1040], [2220, 760], [2680, 1080],
+  [1180, 1600], [1980, 1980], [300, 1620], [2480, 1560], [880, 420], [1560, 2240],
+].map(([x, y], i) => ({ id: i, x, y, taken: false }));
 
 function distToSegment(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay;
@@ -130,28 +174,41 @@ export function isBlocked(x, y, onBoat) {
 export const TREES = [];
 export const ROCKS = [];
 export const FLOWERS = [];
+export const BUSHES = [];
 {
   const rng = makeRng(20261224);
-  for (let i = 0; i < 900 && TREES.length < 340; i++) {
+  for (let i = 0; i < 2400 && TREES.length < 450; i++) {
     const x = 60 + rng() * (WORLD.w - 120), y = 60 + rng() * (WORLD.h - 120);
-    const grove = Math.hypot(x - 2050, y - 900) < 420;
-    const forest = Math.hypot(x - 420, y - 1900) < 520 || Math.hypot(x - 2400, y - 300) < 380;
-    if (!grove && !forest && rng() > 0.16) continue;
+    const grove = Math.hypot(x - 2050, y - 900) < 460;
+    const forest = Math.hypot(x - 420, y - 1900) < 560 || Math.hypot(x - 2400, y - 300) < 400;
+    const autumn = Math.hypot(x - 2250, y - 1150) < 480;
+    if (!grove && !forest && !autumn && rng() > 0.22) continue;
     if (isWater(x, y) || mountainHeight(x, y) > 0.4) continue;
-    if (LANDMARKS.some((l) => Math.hypot(x - l.x, y - l.y) < 270)) continue;
-    TREES.push({ x, y, s: 0.75 + rng() * 0.8, hue: rng(), pine: y < 700 || rng() > 0.72 });
+    if (LANDMARKS.some((l) => Math.hypot(x - l.x, y - l.y) < 255)) continue;
+    // hue encodes species: <0.55 green, 0.55-0.8 autumn, >0.8 blossom.
+    let hue = rng() * 0.55;
+    if (autumn && rng() > 0.25) hue = 0.55 + rng() * 0.25;
+    if (Math.hypot(x - 560, y - 420) < 520 && rng() > 0.45) hue = 0.8 + rng() * 0.2;
+    TREES.push({ x, y, s: 0.68 + rng() * 0.72, hue, pine: y < 620 || rng() > 0.78 });
   }
-  for (let i = 0; i < 130; i++) {
+  for (let i = 0; i < 190; i++) {
     const x = 60 + rng() * (WORLD.w - 120), y = 60 + rng() * (WORLD.h - 120);
     if (isWater(x, y)) continue;
-    ROCKS.push({ x, y, s: 0.5 + rng() * 1.1, a: rng() * Math.PI });
+    ROCKS.push({ x, y, s: 0.5 + rng() * 1.2, a: rng() * Math.PI });
   }
-  for (let i = 0; i < 700; i++) {
+  for (let i = 0; i < 1500; i++) {
     const x = 40 + rng() * (WORLD.w - 80), y = 40 + rng() * (WORLD.h - 80);
     if (isWater(x, y) || mountainHeight(x, y) > 0.35) continue;
     FLOWERS.push({ x, y, c: ['#ffd166', '#ef7aa0', '#ffffff', '#b39ddb', '#ff9e6b'][Math.floor(rng() * 5)] });
   }
+  for (let i = 0; i < 420 && BUSHES.length < 260; i++) {
+    const x = 50 + rng() * (WORLD.w - 100), y = 50 + rng() * (WORLD.h - 100);
+    if (isWater(x, y) || mountainHeight(x, y) > 0.4) continue;
+    if (LANDMARKS.some((l) => Math.hypot(x - l.x, y - l.y) < 150)) continue;
+    BUSHES.push({ x, y, s: 0.7 + rng() * 0.9, berry: rng() > 0.55 });
+  }
   TREES.sort((a, b) => a.y - b.y);
+  BUSHES.sort((a, b) => a.y - b.y);
 }
 
 // ---- Terrain, painted once into an offscreen canvas ------------------------
@@ -169,12 +226,66 @@ export function paintTerrain() {
   g.fillStyle = base;
   g.fillRect(0, 0, WORLD.w, WORLD.h);
 
+  // ---- Biomes: the vale is many places, not one green field ---------------
+  const blob = (x, y, rx, ry, color) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, Math.max(rx, ry));
+    gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.save(); g.translate(x, y); g.scale(1, ry / rx); g.translate(-x, -y);
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, rx, 0, 7); g.fill(); g.restore();
+  };
+  // Snowy north beneath the peaks.
+  const snow = g.createLinearGradient(0, 0, 0, 620);
+  snow.addColorStop(0, 'rgba(240,247,252,0.98)');
+  snow.addColorStop(0.55, 'rgba(222,236,246,0.75)');
+  snow.addColorStop(1, 'rgba(222,236,246,0)');
+  g.fillStyle = snow; g.fillRect(0, 0, WORLD.w, 620);
+  for (let i = 0; i < 500; i++) { // snow sparkle
+    g.fillStyle = `rgba(255,255,255,${0.35 + rng() * 0.5})`;
+    g.beginPath(); g.arc(rng() * WORLD.w, rng() * 480, 1.6 + rng() * 2.2, 0, 7); g.fill();
+  }
+  blob(2250, 1150, 620, 460, 'rgba(214,120,52,0.42)');   // autumn wood east
+  blob(420, 1950, 640, 520, 'rgba(38,84,58,0.5)');       // deep pine forest SW
+  blob(560, 420, 560, 420, 'rgba(168,140,220,0.34)');    // blossom shrine vale
+  blob(980, 1850, 620, 430, 'rgba(226,178,84,0.4)');     // golden farm country
+  blob(2860, 430, 520, 420, 'rgba(120,134,160,0.45)');   // rocky Starspire pass
+  blob(2050, 900, 500, 400, 'rgba(66,140,84,0.42)');     // whisper grove green
+  // Lavender rows south of the shrine.
+  for (let r = 0; r < 7; r++) {
+    g.strokeStyle = r % 2 ? 'rgba(146,112,204,0.75)' : 'rgba(120,92,180,0.75)';
+    g.lineWidth = 17; g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(300, 700 + r * 34);
+    g.quadraticCurveTo(520, 660 + r * 38, 760, 720 + r * 32);
+    g.stroke();
+  }
+  // Pumpkin patch by the farm.
+  for (let i = 0; i < 42; i++) {
+    const x = 760 + rng() * 380, y = 2050 + rng() * 190;
+    g.fillStyle = '#e07b2e';
+    g.beginPath(); g.ellipse(x, y, 13 + rng() * 8, 10 + rng() * 6, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(140,70,20,0.6)'; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(x, y, 6, 9, 0, 0, 7); g.stroke();
+  }
+
   // Painterly meadow patches.
   for (let i = 0; i < 2600; i++) {
     const x = rng() * WORLD.w, y = rng() * WORLD.h, r = 24 + rng() * 130;
     const greens = ['rgba(90,140,70,0.16)', 'rgba(150,190,95,0.15)', 'rgba(210,200,120,0.12)', 'rgba(70,120,80,0.14)'];
     g.fillStyle = greens[Math.floor(rng() * greens.length)];
     g.beginPath(); g.ellipse(x, y, r, r * (0.45 + rng() * 0.4), rng() * 3, 0, 7); g.fill();
+  }
+  // Ground texture: thousands of grass strokes and dirt speckles.
+  g.lineCap = 'round';
+  for (let i = 0; i < 5200; i++) {
+    const x = rng() * WORLD.w, y = rng() * WORLD.h;
+    if (y < 430) continue; // keep the snow clean
+    g.strokeStyle = rng() > 0.5 ? 'rgba(64,116,58,0.4)' : 'rgba(168,205,110,0.42)';
+    g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rng() - 0.5) * 7, y - 7 - rng() * 8); g.stroke();
+  }
+  for (let i = 0; i < 1600; i++) {
+    g.fillStyle = rng() > 0.5 ? 'rgba(122,96,62,0.28)' : 'rgba(255,246,210,0.3)';
+    g.beginPath(); g.ellipse(rng() * WORLD.w, rng() * WORLD.h, 3 + rng() * 7, 2 + rng() * 4, rng() * 3, 0, 7); g.fill();
   }
   // Amber wheat fields by the farm.
   for (const [fx, fy, fw, fh] of [[820, 1900, 340, 190], [1180, 1980, 300, 170], [700, 2120, 260, 150]]) {
@@ -220,6 +331,27 @@ export function paintTerrain() {
   g.beginPath(); g.ellipse(760, 1180, 230, 170, 0, 0, 7); g.fill();
   g.strokeStyle = 'rgba(140,110,70,0.55)'; g.lineWidth = 4;
   for (const r of [70, 130, 195]) { g.beginPath(); g.ellipse(760, 1180, r, r * 0.74, 0, 0, 7); g.stroke(); }
+  // Cobblestones across the plaza.
+  for (let i = 0; i < 420; i++) {
+    const a = rng() * Math.PI * 2, rr = Math.sqrt(rng());
+    const x = 760 + Math.cos(a) * rr * 218, y = 1180 + Math.sin(a) * rr * 160;
+    g.fillStyle = rng() > 0.5 ? 'rgba(160,132,92,0.5)' : 'rgba(226,204,160,0.55)';
+    g.beginPath(); g.ellipse(x, y, 9 + rng() * 8, 6 + rng() * 5, rng() * 3, 0, 7); g.fill();
+  }
+  // Bunting strung over the plaza for market day.
+  for (const [ax, ay, bx, by] of [[600, 1010, 920, 1010], [560, 1150, 760, 1060], [760, 1060, 960, 1150]]) {
+    g.strokeStyle = 'rgba(90,64,40,0.8)'; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(ax, ay);
+    g.quadraticCurveTo((ax + bx) / 2, Math.max(ay, by) + 56, bx, by); g.stroke();
+    const cols = ['#e4572e', '#ffd166', '#4a9e8e', '#7a5a9e', '#ef7aa0'];
+    for (let i = 1; i < 12; i++) {
+      const f = i / 12;
+      const x = ax + (bx - ax) * f;
+      const y = ay + (by - ay) * f + Math.sin(f * Math.PI) * 42;
+      g.fillStyle = cols[i % cols.length];
+      g.beginPath(); g.moveTo(x - 11, y); g.lineTo(x + 11, y); g.lineTo(x, y + 24); g.closePath(); g.fill();
+    }
+  }
 
   // Bridges over the river.
   for (const b of BRIDGES) {
@@ -229,6 +361,25 @@ export function paintTerrain() {
     for (let x = -118; x < 118; x += 24) g.fillRect(x, -30, 18, 60);
     g.fillStyle = '#6e5133'; g.fillRect(-124, -40, 248, 9); g.fillRect(-124, 31, 248, 9);
     g.restore();
+  }
+
+  // Ember Falls cliff: dark rock the river pours over (water animates live).
+  {
+    const { x, y, w, h } = WATERFALL;
+    const cliff = g.createLinearGradient(x, y - 130, x, y + h);
+    cliff.addColorStop(0, '#7c8a9c'); cliff.addColorStop(1, '#46536a');
+    g.fillStyle = cliff;
+    g.beginPath();
+    g.moveTo(x - w, y + h); g.lineTo(x - w * 0.72, y - 120); g.lineTo(x + w * 0.72, y - 120);
+    g.lineTo(x + w, y + h); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(30,40,56,0.5)'; g.lineWidth = 5;
+    for (let i = -3; i <= 3; i++) {
+      g.beginPath(); g.moveTo(x + i * 38, y - 116); g.lineTo(x + i * 46, y + h - 8); g.stroke();
+    }
+    g.fillStyle = '#f4f8fc'; // snow lip
+    g.beginPath(); g.ellipse(x, y - 122, w * 0.78, 26, 0, 0, 7); g.fill();
+    g.fillStyle = 'rgba(190,228,250,0.9)'; // plunge pool foam
+    g.beginPath(); g.ellipse(x, y + h + 16, w * 0.95, 40, 0, 0, 7); g.fill();
   }
 
   // Mountains: layered peaks with snow, drawn over the north and east rims.

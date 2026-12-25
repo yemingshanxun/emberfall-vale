@@ -2,7 +2,7 @@
 // combat, quests, weather and the day-night cycle over one big open vale.
 
 import {
-  WORLD, NPCS, SHARDS, BRAZIERS, WOLF_DENS,
+  WORLD, NPCS, SHARDS, BRAZIERS, WOLF_DENS, HERBS, ALPHA_DEN,
   isWater, isBlocked, paintTerrain,
 } from './world.js';
 import { QUESTS, SMALL_TALK } from './quests.js';
@@ -35,16 +35,23 @@ const state = {
   progress: 0,
   shardsTaken: 0,
   wolvesDown: 0,
+  herbsHeld: 0,
+  tonics: 1,
+  alphaDown: false,
+  hitstop: 0,
+  shake: 0,
   beaconLit: false,
   particles: [],
   player: {
     x: 760, y: 1260, vx: 0, vy: 0, dir: 1, walk: 0,
     hp: 5, stamina: 1, mount: 'foot', swing: 0, swingCd: 0, hurtCd: 0, stepAcc: 0,
+    hurtFlash: 0, combo: 0, comboTimer: 0,
   },
   horse: { x: 668, y: 1330, dir: 1, walk: 0 },
   boat: { x: 2360, y: 1960, dir: 1 },
   npcs: NPCS.map((n) => ({ ...n, homeX: n.x, homeY: n.y, dir: 1, walk: 0, phase: Math.random() * 9 })),
   shards: SHARDS.map((s) => ({ ...s })),
+  herbs: HERBS.map((s) => ({ ...s })),
   wolves: [],
   hasSave: false,
 };
@@ -57,10 +64,17 @@ function spawnWolves() {
       state.wolves.push({
         x: den.x + (i - 0.5) * 130, y: den.y + (i ? 70 : -50),
         homeX: den.x, homeY: den.y, dir: i ? -1 : 1, walk: Math.random() * 9,
-        hp: 3, state: 'prowl', timer: Math.random() * 3, biteCd: 0,
+        hp: 3, maxHp: 3, state: 'prowl', timer: Math.random() * 3, biteCd: 0,
+        flash: 0, vx: 0, vy: 0, lungeCd: 1 + Math.random() * 2,
       });
     }
   }
+  // The Alpha: a boss with a charge attack, dens east of Whisper Grove.
+  state.wolves.push({
+    x: ALPHA_DEN.x, y: ALPHA_DEN.y, homeX: ALPHA_DEN.x, homeY: ALPHA_DEN.y,
+    dir: -1, walk: 0, hp: 12, maxHp: 12, alpha: true,
+    state: 'prowl', timer: 0, biteCd: 0, flash: 0, vx: 0, vy: 0, lungeCd: 2,
+  });
 }
 spawnWolves();
 
@@ -72,6 +86,8 @@ function save() {
       questIndex: state.questIndex, progress: state.progress,
       shards: state.shards.map((s) => s.taken), shardsTaken: state.shardsTaken,
       wolvesDown: state.wolvesDown, beaconLit: state.beaconLit,
+      herbsHeld: state.herbsHeld, tonics: state.tonics, alphaDown: state.alphaDown,
+      herbs: state.herbs.map((s) => s.taken),
       braziers: BRAZIERS.map((b) => b.lit),
       x: state.player.x, y: state.player.y, elapsed: state.elapsed,
     }));
@@ -92,6 +108,14 @@ function load() {
     state.player.y = data.y || 1260;
     (data.shards || []).forEach((taken, i) => { if (state.shards[i]) state.shards[i].taken = !!taken; });
     (data.braziers || []).forEach((lit, i) => { if (BRAZIERS[i]) BRAZIERS[i].lit = !!lit; });
+    state.herbsHeld = data.herbsHeld || 0;
+    state.tonics = data.tonics ?? 1;
+    state.alphaDown = !!data.alphaDown;
+    (data.herbs || []).forEach((taken, i) => { if (state.herbs[i]) state.herbs[i].taken = !!taken; });
+    if (state.alphaDown) {
+      const alpha = state.wolves.find((wolf) => wolf.alpha);
+      if (alpha) alpha.hp = 0;
+    }
     return true;
   } catch { return false; }
 }
@@ -101,32 +125,57 @@ state.hasSave = load();
 if (shot) {
   state.started = true;
   const presets = {
-    1: () => { // Cover: Emberfall Town at golden morning, route + quest + minimap.
-      state.player.x = 812; state.player.y = 1306; state.player.dir = 1;
+    1: () => { // Cover: market day at golden dusk, lanterns lit, horse at hand.
+      state.player.x = 695; state.player.y = 1275; state.player.dir = 1;
       state.horse.x = 640; state.horse.y = 1360;
-      state.timeOfDay = 0.34; state.questIndex = 1; state.progress = 1;
+      state.timeOfDay = 0.735; state.questIndex = 1; state.progress = 1;
       state.shardsTaken = 1; state.shards[0].taken = true;
+      state.herbsHeld = 2; state.tonics = 1;
     },
-    2: () => { // Crossing the river bridge on horseback at sunset.
-      state.player.x = 1452; state.player.y = 812; state.player.dir = 1;
-      state.player.mount = 'horse'; state.player.walk = 2.2;
-      state.timeOfDay = 0.72; state.questIndex = 2; state.progress = 3;
-      state.shardsTaken = 3;
+    2: () => { // Sailing the lake at dawn over the glowing sunken ruins.
+      state.player.x = 2520; state.player.y = 1720; state.player.dir = 1;
+      state.player.mount = 'boat';
+      state.boat.x = 2520; state.boat.y = 1720;
+      state.timeOfDay = 0.285; state.questIndex = 5; state.progress = 0;
+      state.shardsTaken = 6; state.herbsHeld = 3; state.tonics = 2;
     },
-    3: () => { // Mothlight Shrine at night, braziers lit, lantern glow.
-      state.player.x = 560; state.player.y = 520; state.player.dir = 1;
-      state.horse.x = 430; state.horse.y = 580;
-      state.timeOfDay = 0.93; state.questIndex = 4; state.progress = 2;
-      state.shardsTaken = 4;
-      BRAZIERS[0].lit = true; BRAZIERS[1].lit = true;
+    3: () => { // Night battle: staff mid-swing against the Alpha and its pack.
+      state.player.x = 2440; state.player.y = 660; state.player.dir = 1;
+      state.player.swing = 0.16;
+      state.horse.x = 2300; state.horse.y = 760;
+      state.timeOfDay = 0.94; state.questIndex = 3; state.progress = 1;
+      state.shardsTaken = 5; state.herbsHeld = 1; state.tonics = 2;
+      const alpha = state.wolves.find((wolf) => wolf.alpha);
+      if (alpha) { alpha.x = 2565; alpha.y = 640; alpha.dir = -1; alpha.hp = 8; alpha.state = 'windup'; alpha.flash = 0.12; }
+      state.wolves[4].x = 2330; state.wolves[4].y = 580; state.wolves[4].dir = 1; state.wolves[4].state = 'chase';
+      state.wolves[5].x = 2360; state.wolves[5].y = 760; state.wolves[5].dir = 1; state.wolves[5].hp = 2;
+      for (let i = 0; i < 26; i++) {
+        state.particles.push({
+          x: 2500 + (Math.random() - 0.5) * 130, y: 620 + (Math.random() - 0.5) * 90,
+          vx: 0, vy: 0, life: 0.9, maxLife: 0.9,
+          size: 2.6 + Math.random() * 3.4, color: i % 3 ? '#ffd98a' : '#ff9e6b',
+        });
+      }
     },
-    4: () => { // The parchment map: whole vale, landmarks and the gold route.
-      state.player.x = 2200; state.player.y = 1060;
-      state.timeOfDay = 0.5; state.questIndex = 6; state.progress = 0;
-      state.shardsTaken = 7; state.showMap = true;
+    4: () => { // Finale: the Starspire beacon relit, beam sweeping the snow.
+      state.player.x = 2720; state.player.y = 472; state.player.dir = 1;
+      state.horse.x = 2620; state.horse.y = 590;
+      state.timeOfDay = 0.9; state.questIndex = 6; state.progress = 1;
+      state.shardsTaken = 9; state.beaconLit = true;
+      state.herbsHeld = 4; state.tonics = 3;
+      for (let i = 0; i < 40; i++) {
+        state.particles.push({
+          x: 2860 + (Math.random() - 0.5) * 420, y: 200 + Math.random() * 260,
+          vx: 0, vy: 0, life: 0.9, maxLife: 0.9,
+          size: 2.4 + Math.random() * 3.2,
+          color: ['#ffd166', '#ff9e6b', '#a8e6ff'][i % 3],
+        });
+      }
     },
   };
   (presets[shot] || presets[1])();
+  if (shot !== '3') for (const wolf of state.wolves) { wolf.x = wolf.homeX; wolf.y = wolf.homeY; }
+  if (shot === '4') for (const wolf of state.wolves) { wolf.x = 1850; wolf.y = 300; }
 }
 
 // ---- Input ------------------------------------------------------------------
@@ -163,6 +212,8 @@ addEventListener('keydown', (e) => {
   if (key === 'escape') { state.showMap = false; state.dialogue = null; }
   if (key === 'n') { setMuted(!isMuted()); toast(isMuted() ? 'Sound off' : 'Sound on', 1.6); }
   if (key === 'e') interact();
+  if (key === 'c') craftTonic();
+  if (key === 'q') drinkTonic();
   if (key === ' ') swing();
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -333,33 +384,92 @@ function interact() {
   }
 }
 
+function craftTonic() {
+  if (state.herbsHeld >= 3) {
+    state.herbsHeld -= 3;
+    state.tonics++;
+    sfx.shard();
+    burst(state.player.x, state.player.y - 30, '#a8ecc8', 18, 110);
+    toast(`🧪 Tonic crafted — ${state.tonics} in your satchel (Q to drink)`);
+    save();
+  } else {
+    toast(`Need 3 moonherbs to craft — you have ${state.herbsHeld}. They glow silver-green`, 2.6);
+  }
+}
+
+function drinkTonic() {
+  const p = state.player;
+  if (state.tonics <= 0) { toast('No tonics — gather 3 moonherbs and press C', 2.4); return; }
+  if (p.hp >= 5) { toast('Already at full health', 1.6); return; }
+  state.tonics--;
+  p.hp = Math.min(5, p.hp + 2);
+  sfx.shard();
+  burst(p.x, p.y - 26, '#ffb0c8', 20, 100);
+  toast(`🧪 Warmth spreads — ♥ ${p.hp} / 5`);
+  save();
+}
+
+// Combat feel: generous arc, aim assist, knockback with physics, hit flash,
+// hitstop + screen shake on connect, combo counter, clear kill feedback.
 function swing() {
   const p = state.player;
   if (p.swingCd > 0 || state.dialogue || state.showMap) return;
-  p.swing = 0.28;
-  p.swingCd = 0.42;
+  p.swing = 0.3;
+  p.swingCd = 0.34;
+  // Aim assist: face the nearest living wolf in reach before swinging.
+  let nearest = null, nearestD = 190;
+  for (const wolf of state.wolves) {
+    if (wolf.hp <= 0) continue;
+    const d = Math.hypot(wolf.x - p.x, wolf.y - p.y);
+    if (d < nearestD) { nearestD = d; nearest = wolf; }
+  }
+  if (nearest) p.dir = nearest.x >= p.x ? 1 : -1;
   sfx.swing();
+  let hits = 0;
   for (const wolf of state.wolves) {
     if (wolf.hp <= 0) continue;
     const dx = wolf.x - p.x, dy = wolf.y - p.y;
-    if (Math.hypot(dx, dy) < 104 && Math.sign(dx || p.dir) === p.dir) {
+    const dist = Math.hypot(dx, dy);
+    const reach = wolf.alpha ? 168 : 138;
+    const inArc = Math.sign(dx || p.dir) === p.dir || dist < 62;
+    if (dist < reach && inArc) {
+      hits++;
       wolf.hp--;
-      wolf.x += p.dir * 46;
-      wolf.state = 'flee';
-      wolf.timer = 1.6;
-      sfx.hit();
-      burst(wolf.x, wolf.y - 14, '#ffd98a', 12, 120);
+      wolf.flash = 0.22;
+      const kb = wolf.alpha ? 260 : 430;
+      wolf.vx = (dx / (dist || 1)) * kb + p.dir * 120;
+      wolf.vy = (dy / (dist || 1)) * kb * 0.7;
+      wolf.state = wolf.alpha ? 'chase' : 'stunned';
+      wolf.timer = wolf.alpha ? 0.35 : 0.85;
+      burst(wolf.x, wolf.y - 16, '#ffd98a', 16, 170);
+      burst(wolf.x, wolf.y - 16, '#fff3c4', 8, 90);
       if (wolf.hp <= 0) {
         state.wolvesDown++;
-        burst(wolf.x, wolf.y - 10, '#a8e6ff', 26, 150);
-        toast('Wolf driven off!');
-        if (state.quest && state.quest.id === 'wolves') {
+        burst(wolf.x, wolf.y - 10, '#a8e6ff', 34, 190);
+        burst(wolf.x, wolf.y - 10, '#ffd166', 22, 140);
+        if (wolf.alpha) {
+          state.alphaDown = true;
+          state.tonics += 2;
+          toast('☠ THE ALPHA IS DRIVEN OFF! +2 tonics from its hoard', 4.2);
+          sfx.beacon();
+        } else {
+          toast('Wolf driven off!');
+        }
+        if (state.quest && state.quest.id === 'wolves' && !wolf.alpha) {
           state.progress++;
           if (state.progress >= 3) setTimeout(advanceQuest, 600);
         }
         save();
       }
     }
+  }
+  if (hits > 0) {
+    sfx.hit();
+    state.hitstop = 0.055;               // brief freeze sells the impact
+    state.shake = Math.min(9, 4 + hits * 2.4);
+    p.combo = p.comboTimer > 0 ? p.combo + hits : hits;
+    p.comboTimer = 2.2;
+    if (p.combo >= 3) toast(`⚔ ${p.combo}-hit combo!`, 1.4);
   }
 }
 
@@ -448,46 +558,100 @@ function update(dt, t) {
     } else npc.walk = 0;
   }
 
-  // Wolves prowl, chase and bite; a good swing sends them fleeing.
+  // Wolves: prowl -> circle the player -> telegraphed lunge -> retreat.
+  // Only one wolf lunges at a time, bites are dodgeable, and a landed
+  // swing stuns — fair, readable, and satisfying instead of a mauling.
+  const pack = state.wolves.filter((wolf) => wolf.hp > 0
+    && Math.hypot(wolf.x - p.x, wolf.y - p.y) < 420 && p.mount !== 'boat' && state.started);
+  const lunging = pack.some((wolf) => wolf.state === 'windup' || wolf.state === 'lunge');
+  pack.forEach((wolf, idx) => { wolf.slot = idx; });
   for (const wolf of state.wolves) {
     if (wolf.hp <= 0) continue;
     wolf.timer -= dt;
     wolf.biteCd = Math.max(0, wolf.biteCd - dt);
+    wolf.lungeCd = Math.max(0, (wolf.lungeCd || 0) - dt);
+    wolf.flash = Math.max(0, (wolf.flash || 0) - dt);
+    // Knockback physics from staff hits.
+    if (Math.abs(wolf.vx) > 4 || Math.abs(wolf.vy) > 4) {
+      const kx = wolf.x + wolf.vx * dt, ky = wolf.y + wolf.vy * dt;
+      if (!isBlocked(kx, wolf.y, false)) wolf.x = kx;
+      if (!isBlocked(wolf.x, ky, false)) wolf.y = ky;
+      wolf.vx *= Math.max(0, 1 - dt * 7);
+      wolf.vy *= Math.max(0, 1 - dt * 7);
+    }
     const dx = p.x - wolf.x, dy = p.y - wolf.y;
     const dist = Math.hypot(dx, dy);
+    const aggro = dist < 420 && p.mount !== 'boat' && state.started;
     let tx = wolf.homeX + Math.sin(t * 0.4 + wolf.homeX) * 150;
     let ty = wolf.homeY + Math.cos(t * 0.33 + wolf.homeY) * 90;
     let speedW = 62;
-    if (wolf.state === 'flee' && wolf.timer > 0) {
-      tx = wolf.x - dx; ty = wolf.y - dy; speedW = 250;
-    } else if (dist < 330 && p.mount !== 'boat' && state.started) {
-      wolf.state = 'chase';
-      tx = p.x; ty = p.y; speedW = 178;
-      if (dist < 52 && wolf.biteCd <= 0 && p.hurtCd <= 0) {
-        wolf.biteCd = 1.1;
-        p.hurtCd = 0.9;
+
+    if (wolf.state === 'stunned' && wolf.timer > 0) {
+      speedW = 0; // reeling from your swing — free follow-up
+    } else if (wolf.state === 'windup') {
+      speedW = 0; // crouched, eyes flashing: the dodge window
+      wolf.dir = dx >= 0 ? 1 : -1;
+      if (wolf.timer <= 0) {
+        wolf.state = 'lunge';
+        wolf.timer = 0.34;
+        wolf.vx = (dx / (dist || 1)) * (wolf.alpha ? 560 : 470);
+        wolf.vy = (dy / (dist || 1)) * (wolf.alpha ? 400 : 340);
+        sfx.swing();
+      }
+    } else if (wolf.state === 'lunge') {
+      speedW = 0;
+      wolf.walk += dt * 18;
+      if (dist < (wolf.alpha ? 74 : 56) && wolf.biteCd <= 0 && p.hurtCd <= 0) {
+        wolf.biteCd = 1.6;
+        p.hurtCd = 1.5;              // generous i-frames after a bite
+        p.hurtFlash = 0.55;
         p.hp--;
+        p.vx += (p.x - wolf.x) * 3.2; // shoved clear, not pinned
+        p.vy += (p.y - wolf.y) * 2.4;
+        state.shake = 8;
         sfx.hurt();
-        burst(p.x, p.y - 20, '#ff6b6b', 14, 130);
+        burst(p.x, p.y - 20, '#ff6b6b', 18, 150);
         if (p.hp <= 0) {
           p.hp = 5; p.x = 760; p.y = 1260; p.mount = 'foot';
-          toast('You wake by the town fountain, lantern still lit');
+          toast('You wake by the town fountain, lantern still lit. Tonics: Q', 3.6);
         } else {
-          toast(`A wolf snaps at you! ♥ ${p.hp} left`, 1.8);
+          toast(`Bitten! ♥ ${p.hp} left${state.tonics > 0 ? ' — press Q for a tonic' : ''}`, 2);
         }
       }
+      if (wolf.timer <= 0) { wolf.state = 'retreat'; wolf.timer = 1.1; }
+    } else if (wolf.state === 'retreat' && wolf.timer > 0 && aggro) {
+      tx = wolf.x - dx; ty = wolf.y - dy; speedW = 215; // back off, circle again
+    } else if (aggro) {
+      wolf.state = 'circle';
+      // Take a slot around the player and strafe; keep a respectful ring.
+      const ring = wolf.alpha ? 190 : 158;
+      const angle = Math.atan2(wolf.y - p.y, wolf.x - p.x)
+        + dt * (wolf.slot % 2 ? -0.55 : 0.55);
+      tx = p.x + Math.cos(angle) * ring;
+      ty = p.y + Math.sin(angle) * ring * 0.78;
+      speedW = wolf.alpha ? 205 : 188;
+      // One attacker at a time, with a clear wind-up.
+      if (!lunging && wolf.lungeCd <= 0 && dist < ring + 46 && dist > 70) {
+        wolf.state = 'windup';
+        wolf.timer = wolf.alpha ? 0.42 : 0.55;
+        wolf.lungeCd = wolf.alpha ? 2.6 : 3.4 + Math.random() * 1.6;
+      }
     } else wolf.state = 'prowl';
+
     const wx = tx - wolf.x, wy = ty - wolf.y;
     const wd = Math.hypot(wx, wy) || 1;
-    if (wd > 14) {
+    if (wd > 12 && speedW > 0) {
       const stepX = wolf.x + wx / wd * speedW * dt;
       const stepY = wolf.y + wy / wd * speedW * dt;
       if (!isBlocked(stepX, wolf.y, false)) wolf.x = stepX;
       if (!isBlocked(wolf.x, stepY, false)) wolf.y = stepY;
-      wolf.dir = wx >= 0 ? 1 : -1;
+      wolf.dir = (aggro ? dx : wx) >= 0 ? 1 : -1;
       wolf.walk += dt * (speedW > 120 ? 13 : 7);
     }
   }
+  p.hurtFlash = Math.max(0, (p.hurtFlash || 0) - dt);
+  p.comboTimer = Math.max(0, (p.comboTimer || 0) - dt);
+  if (p.comboTimer <= 0) p.combo = 0;
 
   // Shard pickup.
   for (const shard of state.shards) {
@@ -502,6 +666,21 @@ function update(dt, t) {
         state.progress = Math.min(3, state.shardsTaken);
         if (state.shardsTaken >= 3) setTimeout(advanceQuest, 500);
       }
+      save();
+    }
+  }
+
+  // Moonherb gathering (walk over them).
+  for (const herb of state.herbs) {
+    if (herb.taken) continue;
+    if (Math.hypot(herb.x - p.x, herb.y - p.y) < 52) {
+      herb.taken = true;
+      state.herbsHeld++;
+      sfx.shard();
+      burst(herb.x, herb.y - 16, '#a8ecc8', 16, 110);
+      toast(state.herbsHeld >= 3
+        ? `🌿 Moonherb gathered — ${state.herbsHeld} held. Press C to craft a tonic!`
+        : `🌿 Moonherb gathered — ${state.herbsHeld} / 3 for a tonic`, 2.4);
       save();
     }
   }
@@ -532,8 +711,10 @@ function update(dt, t) {
 // ---- Frame ----------------------------------------------------------------------
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  let dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  if (state.hitstop > 0) { state.hitstop -= dt; dt *= 0.12; } // impact freeze
+  state.shake = Math.max(0, state.shake - dt * 34);
   const t = now / 1000;
   const w = innerWidth, h = innerHeight;
 
@@ -552,8 +733,10 @@ function frame(now) {
     focusX += (mouse.x - w / 2) * 0.14;
     focusY += (mouse.y - h / 2) * 0.14;
   }
-  const camX = Math.max(0, Math.min(WORLD.w - w, focusX - w / 2));
-  const camY = Math.max(0, Math.min(WORLD.h - h, focusY - h / 2));
+  const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+  const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+  const camX = Math.max(0, Math.min(WORLD.w - w, focusX - w / 2)) + shakeX;
+  const camY = Math.max(0, Math.min(WORLD.h - h, focusY - h / 2)) + shakeY;
   const view = { camX, camY, w, h };
 
   drawScene(g, view, state, terrain, t);

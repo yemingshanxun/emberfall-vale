@@ -29,7 +29,7 @@ export const QUESTS = [
     talkTo: 'mira',
     lines: [
       ['Mira the Miller', 'Three shards, still warm. You really are the lanternkeeper\u2019s heir.'],
-      ['Mira the Miller', 'But wolves have denned by my grain road. Drive off 3 of them \u2014 click or press Space to swing your lantern staff \u2014 and I\u2019ll grind you a wind-charm for the shrine road.'],
+      ['Mira the Miller', 'But wolves have denned by my grain road. Drive off 3 of them \u2014 click or press Space to swing your lantern staff. They circle, then crouch and flash their eyes before lunging: step aside, then strike while they reel. Gather moonherbs and press C to craft a healing tonic, Q to drink it.'],
     ],
   },
   {
@@ -104,6 +104,7 @@ export const CONTROLS = [
   ['Shift', 'Run (stamina)'],
   ['E', 'Talk · interact · mount horse · board boat'],
   ['Click / Space', 'Swing lantern staff'],
+  ['C / Q', 'Craft tonic (3 moonherbs) / drink it'],
   ['M', 'Map of the vale'],
   ['N', 'Sound on / off'],
   ['Esc', 'Close map / dialogue'],

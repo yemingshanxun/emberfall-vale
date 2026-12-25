@@ -1,7 +1,10 @@
 // render.js — all drawing: the vale in 2.5D, its people and creatures,
 // the lantern light at night, the HUD, the minimap and the parchment map.
 
-import { WORLD, LANDMARKS, HOUSES, TREES, ROCKS, FLOWERS, RIVER, LAKE, BRAZIERS } from './world.js';
+import {
+  WORLD, LANDMARKS, HOUSES, TREES, ROCKS, FLOWERS, RIVER, LAKE, BRAZIERS,
+  BUSHES, LANTERNS, PROPS, WATERFALL,
+} from './world.js';
 import { CONTROLS } from './quests.js';
 
 const FONT = 'Georgia, "Times New Roman", serif';
@@ -46,7 +49,9 @@ export function drawTree(g, tree, t) {
     }
   } else {
     const blobs = [[0, -62, 34], [-26, -46, 25], [26, -46, 25], [0, -40, 28]];
-    const cols = tree.hue > 0.82 ? ['#c96f3b', '#d98a4a', '#e0a35c'] : ['#3e7d44', '#4c9450', '#63ab5e'];
+    const cols = tree.hue > 0.8 ? ['#e8a7c3', '#f2bfd4', '#f7d7e4']        // blossom
+      : tree.hue > 0.55 ? ['#c25e2e', '#d98a3a', '#e8b34d']                  // autumn
+      : ['#2f6e3e', '#3e8a4c', '#57a75e'];                                   // green
     blobs.forEach(([dx, dy, r], i) => {
       g.fillStyle = cols[i % 3];
       g.beginPath(); g.arc(x + dx * s + sway, y + dy * s, r * s, 0, 7); g.fill();
@@ -56,7 +61,7 @@ export function drawTree(g, tree, t) {
   }
 }
 
-function drawHouse(g, h, night) {
+function drawHouse(g, h, night, t = 0) {
   const x = h.x - h.w / 2, y = h.y - h.h / 2;
   shadow(g, h.x + 8, h.y + h.h / 2 + 6, h.w * 0.58, 14);
   g.fillStyle = h.wall;
@@ -81,8 +86,31 @@ function drawHouse(g, h, night) {
     g.strokeStyle = '#7a5230'; g.lineWidth = 3; g.strokeRect(h.x + dx, y + 42, 24, 26);
     g.beginPath(); g.moveTo(h.x + dx + 12, y + 42); g.lineTo(h.x + dx + 12, y + 68); g.stroke();
   }
+  // Roof tile rows.
+  g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 2.4;
+  for (let i = 1; i < 4; i++) {
+    const fy = y - 34 + i * 15, spread = (i / 4) * (h.w / 2 + 12);
+    g.beginPath(); g.moveTo(h.x - spread, fy + 8); g.lineTo(h.x + spread, fy + 8); g.stroke();
+  }
+  // Flower boxes under the windows.
+  for (const dx of [-h.w / 4 - 12, h.w / 4 - 12]) {
+    g.fillStyle = '#7a5230'; g.fillRect(h.x + dx - 3, y + 68, 30, 9);
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = ['#ef7aa0', '#ffd166', '#e4572e', '#ffffff'][i];
+      g.beginPath(); g.arc(h.x + dx + 3 + i * 7, y + 66, 3.6, 0, 7); g.fill();
+    }
+  }
   g.fillStyle = '#8a8a8a';
   g.fillRect(x + h.w - 34, y - 22, 16, 34);
+  // Chimney smoke curling up.
+  for (let i = 0; i < 4; i++) {
+    const f = ((t * 0.14 + i * 0.25 + h.x * 0.001) % 1);
+    g.fillStyle = `rgba(240,244,248,${0.4 * (1 - f)})`;
+    g.beginPath();
+    g.arc(x + h.w - 26 + Math.sin(f * 6 + h.x) * 9 + f * 22, y - 30 - f * 74, 6 + f * 15, 0, 7);
+    g.fill();
+  }
+  if (night > 0.3) glow(g, h.x, y + 52, 92);
 }
 
 function drawWindmill(g, x, y, t, night) {
@@ -358,7 +386,12 @@ function drawBoat(g, boat, t, aboard) {
 }
 
 function drawWolf(g, wolf, t) {
-  const { x, y, dir, walk, hp } = wolf;
+  const { dir, walk, hp } = wolf;
+  const s = wolf.alpha ? 1.65 : 1;
+  const x = wolf.x, y = wolf.y;
+  g.save();
+  g.translate(x, y); g.scale(s, s); g.translate(-x, -y);
+  if (wolf.flash > 0) { /* hit flash handled by pale coat below */ }
   shadow(g, x, y + 14, 30, 8);
   g.strokeStyle = '#4c5563'; g.lineWidth = 6; g.lineCap = 'round';
   for (const [lx, ph] of [[-16, 0], [-8, 1], [14, 2], [22, 3]]) {
@@ -369,7 +402,9 @@ function drawWolf(g, wolf, t) {
   g.beginPath(); g.moveTo(x - 28 * dir, y - 10);
   g.quadraticCurveTo(x - 44 * dir, y - 2, x - 40 * dir, y + 12); g.stroke();
   const grad = g.createLinearGradient(x, y - 24, x, y + 8);
-  grad.addColorStop(0, '#7c8798'); grad.addColorStop(1, '#525c6a');
+  if (wolf.flash > 0) { grad.addColorStop(0, '#cbb8e8'); grad.addColorStop(1, '#8a76b8'); }
+  else if (wolf.alpha) { grad.addColorStop(0, '#4c4258'); grad.addColorStop(1, '#2c2638'); }
+  else { grad.addColorStop(0, '#7c8798'); grad.addColorStop(1, '#525c6a'); }
   g.fillStyle = grad;
   g.beginPath(); g.ellipse(x, y - 8, 32, 16, 0, 0, 7); g.fill();
   g.save(); g.translate(x + 28 * dir, y - 16); g.scale(dir, 1);
@@ -381,10 +416,161 @@ function drawWolf(g, wolf, t) {
   g.fillStyle = '#ffb84d'; g.beginPath(); g.arc(9, -3, 2.4, 0, 7); g.fill();
   g.fillStyle = '#222'; g.beginPath(); g.arc(29, 2, 2.4, 0, 7); g.fill();
   g.restore();
-  if (hp < 3) {
-    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x - 22, y - 42, 44, 6);
-    g.fillStyle = '#e4572e'; g.fillRect(x - 21, y - 41, 42 * (hp / 3), 4);
+  // Telegraph: a wolf about to lunge crouches and flashes its eyes.
+  if (wolf.state === 'windup') {
+    g.fillStyle = '#ff5340';
+    g.beginPath(); g.arc(x + 36 * dir, y - 20, 4.6, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(255,83,64,0.85)'; g.lineWidth = 3;
+    g.beginPath(); g.ellipse(x, y + 14, 44, 12, 0, 0, 7); g.stroke();
+    g.font = 'bold 24px Georgia'; g.textAlign = 'center'; g.fillStyle = '#ff5340';
+    g.fillText('!', x, y - 48 + Math.sin(t * 14) * 2);
   }
+  const maxHp = wolf.maxHp || 3;
+  if (hp < maxHp) {
+    const bw = wolf.alpha ? 84 : 44;
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x - bw / 2, y - 46, bw, 7);
+    g.fillStyle = wolf.alpha ? '#ff5340' : '#e4572e';
+    g.fillRect(x - bw / 2 + 1, y - 45, (bw - 2) * Math.max(0, hp / maxHp), 5);
+  }
+  if (wolf.alpha) {
+    g.font = '700 15px ' + SANS; g.textAlign = 'center';
+    g.fillStyle = 'rgba(20,16,30,0.62)';
+    const tw = g.measureText('☠ THE ALPHA').width + 18;
+    g.beginPath(); g.roundRect(x - tw / 2, y - 74, tw, 23, 11); g.fill();
+    g.fillStyle = '#ffb0a0';
+    g.fillText('☠ THE ALPHA', x, y - 58);
+  }
+  g.restore();
+}
+
+function drawProp(g, p, t, night) {
+  const { x, y } = p;
+  if (p.kind === 'stall') {
+    shadow(g, x, y + 34, 56, 12);
+    g.fillStyle = '#8a6844'; g.fillRect(x - 46, y + 2, 92, 30);
+    g.fillStyle = '#a37c50'; g.fillRect(x - 46, y - 4, 92, 10);
+    // Goods: fruit, bread, pots.
+    const goods = ['#e4572e', '#ffd166', '#7fb069', '#ef7aa0', '#c47b3a'];
+    for (let i = 0; i < 7; i++) {
+      g.fillStyle = goods[i % goods.length];
+      g.beginPath(); g.arc(x - 36 + i * 12, y - 8 - (i % 2) * 5, 6.4, 0, 7); g.fill();
+    }
+    g.strokeStyle = '#6e4a2c'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(x - 48, y + 30); g.lineTo(x - 48, y - 44); g.stroke();
+    g.beginPath(); g.moveTo(x + 48, y + 30); g.lineTo(x + 48, y - 44); g.stroke();
+    // Striped awning.
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = i % 2 ? '#fff6e0' : p.c;
+      g.beginPath();
+      g.moveTo(x - 58 + i * 19.4, y - 40);
+      g.lineTo(x - 58 + (i + 1) * 19.4, y - 40);
+      g.lineTo(x - 50 + (i + 1) * 19.4, y - 66);
+      g.lineTo(x - 50 + i * 19.4, y - 66);
+      g.closePath(); g.fill();
+    }
+    g.fillStyle = '#ffca6a';
+    g.beginPath(); g.roundRect(x - 7, y - 34, 14, 17, 3); g.fill();
+    if (night > 0.15) glow(g, x, y - 24, 96);
+  } else if (p.kind === 'barrels') {
+    for (const [dx, dy] of [[0, 0], [30, 8], [14, -16]]) {
+      shadow(g, x + dx, y + dy + 20, 18, 6);
+      g.fillStyle = '#96622f';
+      g.beginPath(); g.ellipse(x + dx, y + dy, 16, 20, 0, 0, 7); g.fill();
+      g.strokeStyle = '#5d3d20'; g.lineWidth = 3;
+      g.beginPath(); g.ellipse(x + dx, y + dy - 8, 15, 5, 0, 0, 7); g.stroke();
+      g.beginPath(); g.ellipse(x + dx, y + dy + 9, 15, 5, 0, 0, 7); g.stroke();
+    }
+  } else if (p.kind === 'crates') {
+    for (const [dx, dy, s] of [[0, 0, 34], [36, 6, 28], [16, -28, 30]]) {
+      shadow(g, x + dx, y + dy + s / 2, s * 0.6, 7);
+      g.fillStyle = '#b08a56'; g.fillRect(x + dx - s / 2, y + dy - s / 2, s, s);
+      g.strokeStyle = '#7a5a34'; g.lineWidth = 3; g.strokeRect(x + dx - s / 2, y + dy - s / 2, s, s);
+      g.beginPath();
+      g.moveTo(x + dx - s / 2, y + dy - s / 2); g.lineTo(x + dx + s / 2, y + dy + s / 2);
+      g.moveTo(x + dx + s / 2, y + dy - s / 2); g.lineTo(x + dx - s / 2, y + dy + s / 2);
+      g.stroke();
+    }
+  } else if (p.kind === 'hay') {
+    shadow(g, x, y + 20, 40, 10);
+    g.fillStyle = '#e3c26a';
+    g.beginPath(); g.ellipse(x, y, 38, 24, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(160,120,40,0.65)'; g.lineWidth = 3;
+    for (const r of [12, 22, 32]) { g.beginPath(); g.ellipse(x, y, r, r * 0.62, 0, 0, 7); g.stroke(); }
+  } else if (p.kind === 'stones') {
+    for (const [dx, hh] of [[-26, 62], [0, 84], [26, 56]]) {
+      shadow(g, x + dx, y + 8, 18, 6);
+      g.fillStyle = '#9aa7b8';
+      g.beginPath();
+      g.moveTo(x + dx - 13, y + 6); g.lineTo(x + dx - 9, y - hh); g.lineTo(x + dx + 9, y - hh - 8);
+      g.lineTo(x + dx + 13, y + 6); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.3)';
+      g.fillRect(x + dx - 9, y - hh, 7, hh);
+    }
+    if (night > 0.3) glow(g, x, y - 40, 110, '170,200,255');
+  } else if (p.kind === 'crystals') {
+    shadow(g, x, y + 10, 34, 8);
+    for (const [dx, hh, lean] of [[-20, 52, -0.24], [0, 78, 0], [20, 46, 0.26]]) {
+      g.save(); g.translate(x + dx, y + 6); g.rotate(lean);
+      const grad = g.createLinearGradient(0, -hh, 0, 0);
+      grad.addColorStop(0, '#bfe9ff'); grad.addColorStop(1, '#5b8fd6');
+      g.fillStyle = grad;
+      g.beginPath(); g.moveTo(-11, 0); g.lineTo(0, -hh); g.lineTo(11, 0); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.55)';
+      g.beginPath(); g.moveTo(0, -hh); g.lineTo(11, 0); g.lineTo(0, 0); g.closePath(); g.fill();
+      g.restore();
+    }
+    glow(g, x, y - 34, 86, '140,200,255');
+  }
+}
+
+function drawLanternPost(g, l, t, night) {
+  shadow(g, l.x, l.y + 4, 12, 4);
+  g.fillStyle = '#4a3826'; g.fillRect(l.x - 3, l.y - 52, 6, 54);
+  g.fillRect(l.x - 12, l.y - 56, 24, 5);
+  const flicker = 0.9 + Math.sin(t * 7 + l.x) * 0.1;
+  g.fillStyle = '#ffca6a';
+  g.beginPath(); g.roundRect(l.x - 8, l.y - 52, 16, 20, 3); g.fill();
+  g.strokeStyle = '#4a3826'; g.lineWidth = 2; g.strokeRect(l.x - 8, l.y - 52, 16, 20);
+  g.fillStyle = '#fff3c4';
+  g.beginPath(); g.arc(l.x, l.y - 42, 4.4 * flicker, 0, 7); g.fill();
+  if (night > 0.12) glow(g, l.x, l.y - 42, (64 + night * 70) * flicker);
+}
+
+function drawWaterfall(g, t) {
+  const { x, y, w, h } = WATERFALL;
+  const grad = g.createLinearGradient(x, y - 120, x, y + h);
+  grad.addColorStop(0, 'rgba(190,232,255,0.95)');
+  grad.addColorStop(1, 'rgba(120,195,240,0.9)');
+  g.fillStyle = grad;
+  g.beginPath();
+  g.moveTo(x - w * 0.34, y - 118); g.lineTo(x + w * 0.34, y - 118);
+  g.lineTo(x + w * 0.46, y + h); g.lineTo(x - w * 0.46, y + h);
+  g.closePath(); g.fill();
+  // Falling streaks.
+  g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 4; g.lineCap = 'round';
+  for (let i = 0; i < 11; i++) {
+    const sx = x - w * 0.36 + i * w * 0.072;
+    const f = ((t * 0.85 + i * 0.37) % 1);
+    const sy = y - 112 + f * (h + 96);
+    g.globalAlpha = 0.25 + f * 0.6;
+    g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + 3, sy + 44); g.stroke();
+  }
+  g.globalAlpha = 1;
+  // Mist at the base.
+  for (let i = 0; i < 7; i++) {
+    const f = ((t * 0.3 + i * 0.16) % 1);
+    g.fillStyle = `rgba(235,248,255,${0.34 * (1 - f)})`;
+    g.beginPath();
+    g.ellipse(x + Math.sin(i * 2.4) * w * 0.4, y + h + 6 - f * 44, 30 + f * 46, 15 + f * 20, 0, 0, 7);
+    g.fill();
+  }
+  // Rainbow in the spray when the sun is up.
+  g.save(); g.globalAlpha = 0.4; g.lineWidth = 7;
+  ['#ff8a7a', '#ffd166', '#8ad68a', '#7ab8e8'].forEach((c, i) => {
+    g.strokeStyle = c;
+    g.beginPath(); g.arc(x, y + h + 22, 118 - i * 9, Math.PI * 1.08, Math.PI * 1.72); g.stroke();
+  });
+  g.restore();
 }
 
 export function drawScene(g, view, state, terrain, t) {
@@ -462,9 +648,28 @@ export function drawScene(g, view, state, terrain, t) {
     g.restore();
   }
 
+  if (WATERFALL.x > camX - 340 && WATERFALL.x < camX + w + 340
+    && WATERFALL.y > camY - 420 && WATERFALL.y < camY + h + 340) drawWaterfall(g, t);
+
+  // Moonherbs: silver-green sprigs waiting to be gathered.
+  for (const herb of state.herbs || []) {
+    if (herb.taken) continue;
+    if (herb.x < camX - 60 || herb.x > camX + w + 60 || herb.y < camY - 60 || herb.y > camY + h + 60) continue;
+    const sway = Math.sin(t * 2.4 + herb.id * 1.7) * 3;
+    glow(g, herb.x, herb.y - 12, 40, '150,240,190');
+    g.strokeStyle = '#3f9e6e'; g.lineWidth = 3.4; g.lineCap = 'round';
+    for (const dx of [-9, 0, 9]) {
+      g.beginPath(); g.moveTo(herb.x + dx, herb.y + 8);
+      g.quadraticCurveTo(herb.x + dx + sway, herb.y - 12, herb.x + dx * 1.7 + sway, herb.y - 26);
+      g.stroke();
+    }
+    g.fillStyle = '#c8f7dc';
+    g.beginPath(); g.arc(herb.x + sway, herb.y - 28, 5.4, 0, 7); g.fill();
+  }
+
   for (const house of HOUSES) {
     if (house.x < camX - 220 || house.x > camX + w + 220 || house.y < camY - 220 || house.y > camY + h + 220) continue;
-    drawHouse(g, house, night);
+    drawHouse(g, house, night, t);
   }
   drawLandmarkStructures(g, t, state, night);
 
@@ -488,6 +693,35 @@ export function drawScene(g, view, state, terrain, t) {
   for (const tree of TREES) {
     if (tree.x < camX - 120 || tree.x > camX + w + 120 || tree.y < camY - 160 || tree.y > camY + h + 80) continue;
     actors.push({ y: tree.y, draw: () => drawTree(g, tree, t) });
+  }
+  for (const bush of BUSHES) {
+    if (bush.x < camX - 70 || bush.x > camX + w + 70 || bush.y < camY - 70 || bush.y > camY + h + 70) continue;
+    actors.push({
+      y: bush.y,
+      draw: () => {
+        shadow(g, bush.x + 4, bush.y + 8, 24 * bush.s, 7 * bush.s);
+        for (const [dx, dy, r, c] of [[-14, -6, 17, '#2f6e3e'], [12, -8, 19, '#3e8a4c'], [0, -18, 21, '#4c9e58']]) {
+          g.fillStyle = c;
+          g.beginPath(); g.arc(bush.x + dx * bush.s, bush.y + dy * bush.s, r * bush.s, 0, 7); g.fill();
+        }
+        if (bush.berry) {
+          g.fillStyle = '#e4572e';
+          for (let i = 0; i < 6; i++) {
+            g.beginPath();
+            g.arc(bush.x + Math.sin(i * 2.7 + bush.x) * 18 * bush.s, bush.y - 12 * bush.s + Math.cos(i * 3.1) * 9 * bush.s, 3.2, 0, 7);
+            g.fill();
+          }
+        }
+      },
+    });
+  }
+  for (const prop of PROPS) {
+    if (prop.x < camX - 160 || prop.x > camX + w + 160 || prop.y < camY - 180 || prop.y > camY + h + 120) continue;
+    actors.push({ y: prop.y + 26, draw: () => drawProp(g, prop, t, night) });
+  }
+  for (const lantern of LANTERNS) {
+    if (lantern.x < camX - 90 || lantern.x > camX + w + 90 || lantern.y < camY - 110 || lantern.y > camY + h + 70) continue;
+    actors.push({ y: lantern.y, draw: () => drawLanternPost(g, lantern, t, night) });
   }
   for (const npc of state.npcs) {
     actors.push({
@@ -573,17 +807,68 @@ export function drawScene(g, view, state, terrain, t) {
     }
     g.globalAlpha = 1;
   }
+  // Drifting cloud shadows give the flat vale depth and motion.
+  if (night < 0.75) {
+    for (let i = 0; i < 5; i++) {
+      const cx = camX + ((i * 613 + t * 26) % (w + 700)) - 350;
+      const cy = camY + ((i * 389) % (h + 300)) - 120;
+      const gr = g.createRadialGradient(cx, cy, 0, cx, cy, 300);
+      gr.addColorStop(0, `rgba(28,44,52,${0.17 * (1 - night)})`);
+      gr.addColorStop(1, 'rgba(28,44,52,0)');
+      g.save(); g.translate(cx, cy); g.scale(1, 0.42); g.translate(-cx, -cy);
+      g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, 300, 0, 7); g.fill(); g.restore();
+    }
+  }
   g.restore();
 
   // Day / dusk / night grading.
   const sun = Math.sin((state.timeOfDay - 0.25) * Math.PI * 2);
-  if (sun < 0.35 && sun > -0.25) {
-    g.fillStyle = `rgba(255,140,70,${(0.35 - Math.abs(sun - 0.05)) * 0.42})`;
-    g.fillRect(0, 0, w, h);
+  if (sun < 0.45 && sun > -0.3) {
+    // Golden hour: warm wash + a low sun glow on the horizon side.
+    const warm = Math.max(0, 0.45 - Math.abs(sun - 0.05)) * 0.62;
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, `rgba(255,150,80,${warm * 0.75})`);
+    grad.addColorStop(0.6, `rgba(255,110,90,${warm * 0.4})`);
+    grad.addColorStop(1, `rgba(120,70,140,${warm * 0.45})`);
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    const sunX = state.timeOfDay < 0.5 ? w * 0.14 : w * 0.86;
+    glow(g, sunX, h * 0.16, 340, '255,170,80');
   }
   if (night > 0.03) {
-    g.fillStyle = `rgba(16,24,58,${night * 0.46})`;
+    g.fillStyle = `rgba(14,22,56,${night * 0.42})`;
     g.fillRect(0, 0, w, h);
+    // Stars and a crescent moon — night is deep blue, never grey.
+    for (let i = 0; i < 110; i++) {
+      const sx = (i * 167.3) % w, sy = (i * 97.7) % (h * 0.62);
+      g.globalAlpha = night * (0.35 + 0.6 * Math.abs(Math.sin(t * 1.6 + i * 2.2)));
+      g.fillStyle = '#eaf2ff';
+      g.beginPath(); g.arc(sx, sy, i % 9 === 0 ? 2.4 : 1.4, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+    if (night > 0.35) {
+      glow(g, w - 128, 92, 120, '200,220,255');
+      g.fillStyle = '#f4f0dc';
+      g.beginPath(); g.arc(w - 128, 92, 30, 0, 7); g.fill();
+      g.fillStyle = 'rgba(14,22,56,0.92)';
+      g.beginPath(); g.arc(w - 112, 82, 26, 0, 7); g.fill();
+    }
+  }
+  // Hurt flash: the screen edges pulse red so a bite is unmistakable.
+  if (state.player.hurtFlash > 0) {
+    const a = Math.min(0.5, state.player.hurtFlash * 1.4);
+    const rg = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.72);
+    rg.addColorStop(0, 'rgba(200,30,30,0)');
+    rg.addColorStop(1, `rgba(200,30,30,${a})`);
+    g.fillStyle = rg; g.fillRect(0, 0, w, h);
+  }
+  // Foreground foliage framing the corners (parallax depth cue).
+  g.fillStyle = night > 0.5 ? 'rgba(10,26,22,0.55)' : 'rgba(24,58,38,0.42)';
+  for (const [fx, fy, flip] of [[-30, h + 26, 1], [w + 30, h + 26, -1], [-36, -30, 1]]) {
+    for (let i = 0; i < 7; i++) {
+      const lx = fx + flip * (i * 34 + Math.sin(t * 0.8 + i) * 5);
+      const ly = fy + (fy > h / 2 ? -1 : 1) * ((i % 3) * 26 + 8);
+      g.beginPath(); g.ellipse(lx, ly, 40 - i * 3, 15, flip * (0.6 + i * 0.14), 0, 7); g.fill();
+    }
   }
   // Rain.
   if (state.rain > 0.02) {
@@ -656,13 +941,47 @@ export function drawHud(g, view, state, terrain, t) {
   const clock = `${String(hour).padStart(2, '0')}:${String(Math.floor((state.timeOfDay * 24 % 1) * 60)).padStart(2, '0')}`;
   g.fillStyle = '#d8e6ee'; g.font = '16px ' + SANS;
   g.fillText(`${daylightAt(state.timeOfDay) > 0.4 ? '☀' : '☾'} ${clock}`, 232, h - 28);
+  // Satchel: moonherbs and crafted tonics.
+  panel(g, 18, h - 150, 396, 44, 0.72);
+  g.font = '700 17px ' + SANS; g.textAlign = 'left';
+  g.fillStyle = '#a8ecc8';
+  g.fillText(`🌿 ${state.herbsHeld || 0} moonherbs`, 38, h - 122);
+  g.fillStyle = '#ffb0c8';
+  g.fillText(`🧪 ${state.tonics || 0} tonics`, 196, h - 122);
+  g.fillStyle = state.herbsHeld >= 3 ? '#ffd98a' : 'rgba(216,230,238,0.7)';
+  g.font = '700 13px ' + SANS;
+  g.fillText(state.herbsHeld >= 3 ? 'C craft!' : 'C craft · Q drink', 300, h - 122);
+
+  // Boss bar when the Alpha is near and angry.
+  const alpha = (state.wolves || []).find((wolf) => wolf.alpha && wolf.hp > 0);
+  if (alpha && Math.hypot(alpha.x - state.player.x, alpha.y - state.player.y) < 560) {
+    const bw = Math.min(560, w - 120), bx = w / 2 - bw / 2;
+    panel(g, bx - 14, h - 196, bw + 28, 58, 0.88);
+    g.textAlign = 'center'; g.fillStyle = '#ffb0a0'; g.font = '700 19px ' + FONT;
+    g.fillText('☠  THE ALPHA OF THE HOLLOW  ☠', w / 2, h - 170);
+    g.fillStyle = 'rgba(255,255,255,0.16)';
+    g.beginPath(); g.roundRect(bx, h - 160, bw, 13, 6); g.fill();
+    g.fillStyle = '#ff5340';
+    g.beginPath(); g.roundRect(bx, h - 160, bw * Math.max(0, alpha.hp / alpha.maxHp), 13, 6); g.fill();
+  }
+  // Combat coach: one clear line while wolves are on you.
+  const engaged = (state.wolves || []).some((wolf) => wolf.hp > 0
+    && Math.hypot(wolf.x - state.player.x, wolf.y - state.player.y) < 300);
+  if (engaged && !state.dialogue) {
+    g.font = '700 17px ' + SANS; g.textAlign = 'center';
+    const tip = '⚔ Click / Space to swing — strike when a wolf flashes ! and lunges';
+    const tw = g.measureText(tip).width + 40;
+    panel(g, w / 2 - tw / 2, 84, tw, 38, 0.85);
+    g.fillStyle = '#ffe9c4';
+    g.fillText(tip, w / 2, 109);
+  }
 
   drawMinimap(g, view, state, terrain, t);
 
   // Controls hint.
   g.textAlign = 'center';
   g.font = '600 15px ' + SANS;
-  const hint = 'WASD move · Shift run · E talk / mount / sail · Click swing · M map';
+  const hint = 'WASD move · Shift run · E interact · Click swing · C craft tonic · Q drink · M map';
   const hw = g.measureText(hint).width + 36;
   panel(g, w / 2 - hw / 2, h - 46, hw, 32, 0.6);
   g.fillStyle = '#e8f0f4';
@@ -829,7 +1148,7 @@ export function drawTitle(g, view, state, t) {
   g.fillStyle = '#ffe9c4';
   g.fillText('Cross the vale on foot, horseback and by boat. Help its people. Relight the Starspire beacon.', w / 2, h * 0.20 + 140);
   g.shadowBlur = 0; g.shadowOffsetY = 0;
-  const bw = 560, bh = 252, x = w / 2 - bw / 2, y = h * 0.52;
+  const bw = 560, bh = 282, x = w / 2 - bw / 2, y = h * 0.50;
   panel(g, x, y, bw, bh, 0.82);
   g.fillStyle = '#ffd98a'; g.font = '700 19px ' + SANS;
   g.fillText('HOW TO PLAY', w / 2, y + 38);
