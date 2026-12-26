@@ -433,3 +433,64 @@ export const FISHING_SPOTS = [
   { name: 'the old river bridge', x: 1380, y: 900 },
   { name: 'Amber Farm pond bank', x: 1560, y: 1900 },
 ];
+
+// 8 waystones ring the vale: light one to heal fully and mark the route.
+// They are the lanternkeeper's old road-shrines, one near every landmark.
+export const WAYSTONES = [
+  { id: 'town',    name: 'Town Waystone',    x: 958,  y: 1168 },
+  { id: 'windmill',name: 'Gale Waystone',    x: 1064, y: 668 },
+  { id: 'shrine',  name: 'Moth Waystone',    x: 706,  y: 528 },
+  { id: 'grove',   name: 'Grove Waystone',   x: 1952, y: 1018 },
+  { id: 'harbor',  name: 'Harbor Waystone',  x: 2136, y: 2064 },
+  { id: 'farm',    name: 'Amber Waystone',   x: 1128, y: 1872 },
+  { id: 'stones',  name: 'Stone Waystone',   x: 528,  y: 1952 },
+  { id: 'tower',   name: 'Starspire Waystone', x: 2712, y: 566 },
+].map((s) => ({ ...s, lit: false }));
+
+// Living scenery: reed beds on the banks, lily pads on the lake, farm
+// fences and flower meadows — density the eye reads as a living vale.
+export const REEDS = [];
+export const LILIES = [];
+export const MEADOWS = [];
+export const FENCES = [
+  [700, 1560, 1180, 1560], [700, 1560, 700, 1760], [1180, 1560, 1180, 1760],
+  [820, 1880, 1240, 1880], [1240, 1880, 1240, 2060], [620, 2060, 980, 2060],
+  [1980, 1760, 2180, 1760], [560, 880, 560, 1080],
+];
+{
+  const rng = makeRng(4451);
+  for (let i = 0; i < 90; i++) { // reeds hugging the lake shore
+    const a = rng() * Math.PI * 2;
+    const x = LAKE.x + Math.cos(a) * (LAKE.rx - 6 - rng() * 42);
+    const y = LAKE.y + Math.sin(a) * (LAKE.ry - 4 - rng() * 30);
+    REEDS.push({ x, y, h: 30 + rng() * 26, ph: rng() * 9 });
+  }
+  for (let i = 0; i < RIVER.length - 1; i++) { // reeds along the river banks
+    for (let k = 0; k < 9; k++) {
+      const f = rng();
+      const x = RIVER[i][0] + (RIVER[i + 1][0] - RIVER[i][0]) * f + (rng() > 0.5 ? 1 : -1) * (66 + rng() * 22);
+      const y = RIVER[i][1] + (RIVER[i + 1][1] - RIVER[i][1]) * f + (rng() - 0.5) * 40;
+      REEDS.push({ x, y, h: 26 + rng() * 24, ph: rng() * 9 });
+    }
+  }
+  for (let i = 0; i < 46; i++) { // lily pads with lotus buds
+    const a = rng() * Math.PI * 2, r = 0.25 + rng() * 0.68;
+    LILIES.push({
+      x: LAKE.x + Math.cos(a) * LAKE.rx * r,
+      y: LAKE.y + Math.sin(a) * LAKE.ry * r,
+      s: 12 + rng() * 16, bud: rng() > 0.55,
+    });
+  }
+  const meadowSpots = [
+    [520, 1280, '#ef7aa0'], [1040, 1120, '#ffd166'], [1820, 980, '#ffffff'],
+    [2260, 1300, '#b39ddb'], [900, 2050, '#ff9e6b'], [1500, 1820, '#ef7aa0'],
+    [420, 1620, '#ffd166'], [2620, 1020, '#ffffff'], [1180, 760, '#b39ddb'],
+    [2050, 2180, '#ffd166'],
+  ];
+  for (const [cx, cy, c] of meadowSpots) {
+    for (let i = 0; i < 90; i++) {
+      const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * 150;
+      MEADOWS.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.62, c, s: 2.6 + rng() * 2.4 });
+    }
+  }
+}

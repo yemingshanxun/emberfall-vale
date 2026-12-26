@@ -2,7 +2,7 @@
 // combat, quests, weather and the day-night cycle over one big open vale.
 
 import {
-  WORLD, NPCS, SHARDS, BRAZIERS, WOLF_DENS, HERBS, ALPHA_DEN,
+  WORLD, NPCS, SHARDS, BRAZIERS, WOLF_DENS, HERBS, ALPHA_DEN, WAYSTONES,
   isWater, isBlocked, paintTerrain,
 } from './world.js';
 import { QUESTS, SMALL_TALK } from './quests.js';
@@ -15,6 +15,7 @@ import {
   updateEmberFox, castFishingLine, updateFishing, nearestFishingSpot,
   drawExplorationJournal,
 } from './systems.js';
+import { createWildlife, updateWildlife } from './wildlife.js';
 
 const canvas = document.getElementById('game');
 const g = canvas.getContext('2d');
@@ -51,6 +52,7 @@ const state = {
     x: 760, y: 1260, vx: 0, vy: 0, dir: 1, walk: 0,
     hp: 5, stamina: 1, mount: 'foot', swing: 0, swingCd: 0, hurtCd: 0, stepAcc: 0,
     hurtFlash: 0, combo: 0, comboTimer: 0,
+    dodgeT: 0, dodgeCd: 0, dodgeVx: 0, dodgeVy: 0,
   },
   horse: { x: 668, y: 1330, dir: 1, walk: 0 },
   boat: { x: 2360, y: 1960, dir: 1 },
@@ -58,6 +60,9 @@ const state = {
   shards: SHARDS.map((s) => ({ ...s })),
   herbs: HERBS.map((s) => ({ ...s })),
   wolves: [],
+  waystones: WAYSTONES,
+  wildlife: createWildlife(),
+  floaters: [],
   explore: createExplorationState(),
   hasSave: false,
 };
@@ -100,6 +105,7 @@ function save() {
       motesTaken: state.explore.motesTaken,
       discovered: [...state.explore.discovered],
       fishCaught: state.explore.fishCaught,
+      waystones: state.waystones.map((w) => w.lit),
     }));
   } catch { /* storage unavailable: play on */ }
 }
@@ -126,6 +132,7 @@ function load() {
     state.explore.motesTaken = data.motesTaken || 0;
     state.explore.discovered = new Set(data.discovered || []);
     state.explore.fishCaught = data.fishCaught || 0;
+    (data.waystones || []).forEach((lit, i) => { if (state.waystones[i]) state.waystones[i].lit = !!lit; });
     if (state.alphaDown) {
       const alpha = state.wolves.find((wolf) => wolf.alpha);
       if (alpha) alpha.hp = 0;
@@ -149,6 +156,7 @@ if (shot) {
       state.explore.discovered = new Set(['town', 'windmill', 'shrine', 'farm', 'grove']);
       state.explore.fox.x = 650; state.explore.fox.y = 1320; state.explore.fox.dir = 1;
       state.explore.motes.forEach((m, i) => { m.taken = i < 5; });
+      state.waystones.forEach((w, i) => { w.lit = i < 2; });
     },
     2: () => { // Sailing the lake at dawn over the glowing sunken ruins.
       state.player.x = 2520; state.player.y = 1720; state.player.dir = 1;
@@ -159,6 +167,7 @@ if (shot) {
       state.explore.motesTaken = 13; state.explore.fishCaught = 8;
       state.explore.discovered = new Set(['town','windmill','shrine','farm','grove','harbor','ruins','falls']);
       state.explore.fox.x = 2265; state.explore.fox.y = 2045; state.explore.fox.dir = 1;
+      state.waystones.forEach((w, i) => { w.lit = i < 5; });
     },
     3: () => { // Night battle: staff mid-swing against the Alpha and its pack.
       state.player.x = 2440; state.player.y = 660; state.player.dir = 1;
@@ -173,6 +182,9 @@ if (shot) {
       if (alpha) { alpha.x = 2565; alpha.y = 640; alpha.dir = -1; alpha.hp = 8; alpha.state = 'windup'; alpha.flash = 0.12; }
       state.wolves[4].x = 2330; state.wolves[4].y = 580; state.wolves[4].dir = 1; state.wolves[4].state = 'chase';
       state.wolves[5].x = 2360; state.wolves[5].y = 760; state.wolves[5].dir = 1; state.wolves[5].hp = 2;
+      state.waystones.forEach((w, i) => { w.lit = i < 4; });
+      state.floaters.push({ x: 2520, y: 560, text: 'COUNTER ×2!', color: '#ffd166', life: 1, maxLife: 1, big: true });
+      state.floaters.push({ x: 2440, y: 600, text: '-2', color: '#ffffff', life: 1, maxLife: 1 });
       for (let i = 0; i < 26; i++) {
         state.particles.push({
           x: 2500 + (Math.random() - 0.5) * 130, y: 620 + (Math.random() - 0.5) * 90,
@@ -190,6 +202,7 @@ if (shot) {
       state.explore.motesTaken = 21; state.explore.fishCaught = 12;
       state.explore.discovered = new Set(['town','windmill','shrine','farm','grove','harbor','ruins','falls','hollow','tower','stones','springs']);
       state.explore.fox.x = 2660; state.explore.fox.y = 540; state.explore.fox.dir = 1;
+      state.waystones.forEach((w) => { w.lit = true; });
       for (let i = 0; i < 40; i++) {
         state.particles.push({
           x: 2860 + (Math.random() - 0.5) * 420, y: 200 + Math.random() * 260,
@@ -202,7 +215,7 @@ if (shot) {
   };
   (presets[shot] || presets[1])();
   if (shot !== '3') for (const wolf of state.wolves) { wolf.x = wolf.homeX; wolf.y = wolf.homeY; }
-  if (shot === '4') for (const wolf of state.wolves) { wolf.x = 1850; wolf.y = 300; }
+  if (shot === '4') for (const wolf of state.wolves) { wolf.x = 1400; wolf.y = 220; }
 }
 
 // ---- Input ------------------------------------------------------------------
@@ -237,7 +250,13 @@ addEventListener('keydown', (e) => {
   }
   if (key === 'm') { state.showMap = !state.showMap; sfx.talk(); }
   if (key === 'j') { state.explore.showJournal = !state.explore.showJournal; sfx.talk(); }
-  if (key === 'f') { if (!castFishingLine(state, toast, burst, sfx)) toast('Find a jetty or quiet shore to fish (🎣 spots on the map route)', 2.2); else save(); }
+  if (key === 'f') {
+    const wolfNear = state.wolves.some((wolf) => wolf.hp > 0
+      && Math.hypot(wolf.x - state.player.x, wolf.y - state.player.y) < 340);
+    if (state.explore.fishing || (!wolfNear && nearestFishingSpot(state))) {
+      if (castFishingLine(state, toast, burst, sfx)) save();
+    } else dodgeRoll();
+  }
   if (key === 'escape') { state.showMap = false; state.dialogue = null; state.explore.showJournal = false; }
   if (key === 'n') { setMuted(!isMuted()); toast(isMuted() ? 'Sound off' : 'Sound on', 1.6); }
   if (key === 'e') interact();
@@ -343,6 +362,31 @@ function interact() {
     return;
   }
 
+  // Waystones: light one to heal fully and mark the route.
+  for (const w of state.waystones) {
+    if (Math.hypot(w.x - p.x, w.y - p.y) < 92) {
+      if (!w.lit) {
+        w.lit = true;
+        p.hp = 5;
+        sfx.beacon();
+        burst(w.x, w.y - 60, '#ffd166', 36, 200);
+        burst(w.x, w.y - 30, '#a8e6ff', 24, 140);
+        const lit = state.waystones.filter((x) => x.lit).length;
+        toast(`⛩ ${w.name} lit — ${lit} / 8 waystones · ♥ fully restored`, 3.6);
+        floater(w.x, w.y - 110, '♥ +FULL', '#ffb0c8', true);
+      } else if (p.hp < 5) {
+        p.hp = 5;
+        sfx.shard();
+        burst(p.x, p.y - 30, '#ffb0c8', 22, 120);
+        toast(`⛩ You rest at the ${w.name} — ♥ fully restored`, 2.8);
+      } else {
+        toast(`⛩ ${w.name} — its light steadies the road`, 2.2);
+      }
+      save();
+      return;
+    }
+  }
+
   // Talk.
   const npc = nearestNpc();
   if (npc) {
@@ -413,6 +457,32 @@ function interact() {
   }
 }
 
+// Dodge roll: a burst of speed with i-frames. Roll through a wolf's
+// lunge, then strike it while it flashes ! for double counter damage.
+function dodgeRoll() {
+  const p = state.player;
+  if (p.dodgeCd > 0 || p.mount !== 'foot' || state.dialogue || state.showMap) return;
+  let mx = 0, my = 0;
+  if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
+  if (keys.has('d') || keys.has('arrowright')) mx += 1;
+  if (keys.has('w') || keys.has('arrowup')) my -= 1;
+  if (keys.has('s') || keys.has('arrowdown')) my += 1;
+  if (!mx && !my) mx = p.dir;
+  const len = Math.hypot(mx, my) || 1;
+  p.dodgeVx = mx / len * 660;
+  p.dodgeVy = my / len * 540;
+  p.dodgeT = 0.3;
+  p.dodgeCd = 0.85;
+  p.hurtCd = Math.max(p.hurtCd, 0.48); // i-frames through the roll
+  p.dir = mx >= 0 ? 1 : -1;
+  sfx.swing();
+  burst(p.x, p.y + 8, 'rgba(255,240,210,0.9)', 10, 90);
+}
+
+function floater(x, y, text, color = '#ffffff', big = false) {
+  state.floaters.push({ x, y, text, color, life: 1, maxLife: 1, big });
+}
+
 function craftTonic() {
   if (state.herbsHeld >= 3) {
     state.herbsHeld -= 3;
@@ -463,7 +533,12 @@ function swing() {
     const inArc = Math.sign(dx || p.dir) === p.dir || dist < 62;
     if (dist < reach && inArc) {
       hits++;
-      wolf.hp--;
+      const counter = wolf.state === 'windup' || wolf.state === 'lunge';
+      const dmg = counter ? 2 : 1; // strike a flashing wolf: double damage
+      wolf.hp -= dmg;
+      floater(wolf.x, wolf.y - 52, counter ? 'COUNTER ×2!' : `-${dmg}`,
+        counter ? '#ffd166' : '#ffffff', counter);
+      if (counter) state.hitstop = Math.max(state.hitstop, 0.09);
       wolf.flash = 0.22;
       const kb = wolf.alpha ? 260 : 430;
       wolf.vx = (dx / (dist || 1)) * kb + p.dir * 120;
@@ -536,9 +611,21 @@ function update(dt, t) {
   if (running && p.mount === 'foot') p.stamina = Math.max(0, p.stamina - dt * 0.24);
   else p.stamina = Math.min(1, p.stamina + dt * 0.16);
 
+  p.dodgeT = Math.max(0, p.dodgeT - dt);
+  p.dodgeCd = Math.max(0, p.dodgeCd - dt);
   const accel = p.mount === 'boat' ? 2.2 : 9;
-  p.vx += (mx * baseSpeed - p.vx) * Math.min(1, dt * accel);
-  p.vy += (my * baseSpeed * 0.82 - p.vy) * Math.min(1, dt * accel);
+  if (p.dodgeT > 0) {
+    p.vx = p.dodgeVx; p.vy = p.dodgeVy;
+    if (Math.random() < dt * 40) {
+      state.particles.push({
+        x: p.x, y: p.y - 14, vx: -p.vx * 0.12, vy: -14,
+        life: 0.34, maxLife: 0.34, size: 9, color: 'rgba(168,230,255,0.55)',
+      });
+    }
+  } else {
+    p.vx += (mx * baseSpeed - p.vx) * Math.min(1, dt * accel);
+    p.vy += (my * baseSpeed * 0.82 - p.vy) * Math.min(1, dt * accel);
+  }
   if (Math.abs(p.vx) > 14) p.dir = p.vx > 0 ? 1 : -1;
 
   const onBoat = p.mount === 'boat';
@@ -723,6 +810,11 @@ function update(dt, t) {
   }
   state.particles = state.particles.filter((pt) => pt.life > 0);
 
+  // Wildlife wanders and startles; damage numbers float and fade.
+  if (state.started) updateWildlife(state, dt, t);
+  for (const f of state.floaters) { f.life -= dt * 0.85; f.y -= dt * 46; }
+  state.floaters = state.floaters.filter((f) => f.life > 0);
+
   // Exploration systems: discovery, motes, companion, fishing.
   if (state.started && !state.won) {
     updateLandmarkDiscovery(state, toast, burst);
@@ -738,6 +830,10 @@ function update(dt, t) {
     if (p.mount === 'horse') state.prompt = 'E — Dismount Biscuit';
     else if (p.mount === 'boat') state.prompt = 'E — Step ashore';
     else if (state.explore.fishing) state.prompt = state.explore.fishing.phase === 'bite' ? 'F — REEL IT IN!' : '🎣 Waiting for a bite… (F to give up)';
+    else if (state.waystones.some((w) => Math.hypot(w.x - p.x, w.y - p.y) < 92)) {
+      const w = state.waystones.find((x) => Math.hypot(x.x - p.x, x.y - p.y) < 92);
+      state.prompt = w.lit ? `E — Rest at the ${w.name} (heal)` : `E — Light the ${w.name} ⛩`;
+    }
     else if (npc) state.prompt = `E — Talk to ${npc.name}`;
     else if (nearestFishingSpot(state)) state.prompt = 'F — Cast a fishing line';
     else if (BRAZIERS.some((b) => !b.lit && Math.hypot(b.x - p.x, b.y - p.y) < 86)) state.prompt = 'E — Light the brazier';
@@ -798,4 +894,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // A tiny handle for automated checks; harmless in play.
-window.__emberfall = { state, version: '3.0.0' };
+window.__emberfall = { state, version: '4.0.0' };
